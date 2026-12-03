@@ -120,7 +120,7 @@ def test_offline_style_cannot_fallback_to_remote_native_pack():
     ui = (IOS / "MainView.swift").read_text()
     assert "nativeOfflineStyleURL ?? OfflineMapStyle.url" not in mapview
     assert "Гибрид · полностью офлайн" in ui
-    assert ".disabled(protomaps.installed.isEmpty || maps.installed.isEmpty)" in ui
+    assert ".disabled(protomaps.installed.isEmpty || maps.satellitePaths.isEmpty)" in ui
 
 
 def test_recorded_track_replay_and_bidirectional_follow():
@@ -437,3 +437,12 @@ def test_strict_offline_cancels_owned_external_sessions_and_keeps_local_map():
         assert 'URLSession.shared.data(' not in source, filename
         assert 'URLSession.shared.download(' not in source, filename
         assert 'HuntNetworkPolicy.requireOnline()' in source, filename
+
+
+def test_satellite_requires_explicit_local_pack_and_legacy_downloads_use_policy():
+    tiles = (IOS / "OfflineTiles.swift").read_text()
+    main = (IOS / "MainView.swift").read_text()
+    assert 'layers.contains("satellite")' in tiles
+    assert 'maps.satellitePaths' in main
+    assert 'URLSession.shared.data(' not in tiles
+    assert 'SavedRouteIntent.clear()' in main

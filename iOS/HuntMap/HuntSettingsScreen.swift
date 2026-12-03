@@ -77,6 +77,7 @@ struct HuntSettingsScreen:View {
     @AppStorage("hunt.map.style") private var style="protomaps"
     @AppStorage("hunt.network.strictOffline") private var strictNetworkOffline = false
     @AppStorage("hunt.track.autoPause") private var autoTrackPause = false
+    @AppStorage("hunt.gps.power") private var gpsPower = "outdoor"
     @AppStorage("hunt.weather.windMS") private var windMS=false
     @AppStorage("hunt.navigation.voice") private var voiceGuidance=true
     @AppStorage("hunt.navigation.courseUp") private var courseUp=false
@@ -101,6 +102,12 @@ struct HuntSettingsScreen:View {
                     Toggle("Треки на карте",isOn:$track)
                 }
                 Section("GPS и навигация") {
+                    Picker("Режим GPS", selection: $gpsPower) {
+                        Text("Navigation").tag("navigation")
+                        Text("Outdoor").tag("outdoor")
+                        Text("Expedition").tag("expedition")
+                    }
+                    Text("Режим применяется при обновлении GPS-сессии; навигация использует высокую точность.").font(.caption)
                     Toggle("Автопауза записи GPS", isOn: $autoTrackPause)
                     Toggle("Голосовое сопровождение маршрута", isOn: $voiceGuidance)
                     Toggle("Поворот карты по курсу движения", isOn: $courseUp)

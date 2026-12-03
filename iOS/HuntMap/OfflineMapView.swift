@@ -55,7 +55,7 @@ struct OfflineMapView: UIViewRepresentable {
         let container = UIView(frame: .zero)
         container.clipsToBounds = true
         let styleURL = online ? (mapStyle == MapBasemap.protomaps.rawValue ? (protomapsOnlineStyleURL ?? selectedStyle) : selectedStyle)
-                              : (mapStyle == MapBasemap.hybrid.rawValue && !tileFiles.isEmpty ? (protomapsHybridStyleURL ?? protomapsOfflineStyleURL ?? OfflineMapStyle.url) : (protomapsOfflineStyleURL ?? OfflineMapStyle.url))
+                              : (mapStyle == MapBasemap.satellite.rawValue ? OfflineMapStyle.url : (mapStyle == MapBasemap.satellite.rawValue ? OfflineMapStyle.url : (mapStyle == MapBasemap.hybrid.rawValue && !tileFiles.isEmpty ? (protomapsHybridStyleURL ?? protomapsOfflineStyleURL ?? OfflineMapStyle.url) : (protomapsOfflineStyleURL ?? OfflineMapStyle.url))))
         let view = MLNMapView(frame: .zero, styleURL: styleURL)
         view.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(view)
@@ -484,8 +484,9 @@ struct OfflineMapView: UIViewRepresentable {
         }
 
         func apply(view: MLNMapView, files: [URL], revision: Int) {
+            let changedFiles = latestFiles != files
             latestFiles = files
-            if revision != lastRevision || lastStyle !== view.style {
+            if changedFiles || revision != lastRevision || lastStyle !== view.style {
                 lastRevision = revision
                 if let style = view.style { configure(style: style, files: files); lastStyle = style }
             }

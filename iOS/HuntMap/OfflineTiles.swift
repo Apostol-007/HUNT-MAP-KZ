@@ -42,6 +42,7 @@ struct PublishedPack: Codable, Identifiable {
     private func persist() throws { try JSONEncoder().encode(installed).write(to: registryURL, options: [.atomic]) }
     func path(for pack: PublishedPack) -> URL { folder.appendingPathComponent(pack.pack_id + ".mbtiles") }
     var paths: [URL] { installed.map { path(for: $0) } }
+    var satellitePaths: [URL] { installed.filter { $0.layers.contains("satellite") }.map { path(for: $0) } }
     private func endpoint() throws -> URL {
         guard let url = URL(string: serviceURL), url.scheme == "https", url.host != nil else { throw StoreError.invalidEndpoint }
         return url
@@ -65,7 +66,7 @@ struct PublishedPack: Codable, Identifiable {
             let base = try endpoint()
             guard let safeID = id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
                   let url = URL(string: "/v1/packs/manifest?scope=\(scope)&id=\(safeID)", relativeTo: base) else { throw StoreError.invalidManifest }
-            let (data, response) = try await URLSession.shared.data(from: url)
+            let (data, response) = try await HuntNetworkPolicy.data(from: url)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw StoreError.invalidManifest }
             let items = try JSONDecoder().decode([PublishedPack].self, from: data)
             available = items.filter { $0.layers.contains("raster-mbtiles") && $0.pack_id.range(of: "^[A-Za-z0-9_-]{1,100}$", options: .regularExpression) != nil }
@@ -110,7 +111,7 @@ struct PublishedPack: Codable, Identifiable {
                 var request = URLRequest(url: remote)
                 request.setValue("bytes=\(offset)-\(offset + Int64(length) - 1)", forHTTPHeaderField: "Range")
                 request.setValue("\"\(pack.sha256.lowercased())\"", forHTTPHeaderField: "If-Range")
-                let (chunk, response) = try await URLSession.shared.data(for: request)
+                let (chunk, response) = try await HuntNetworkPolicy.data(for: request)
                 guard let http = response as? HTTPURLResponse, http.statusCode == 206 else { throw StoreError.badRange }
                 do {
                     try PackTransfer.validate(contentRange: http.value(forHTTPHeaderField: "Content-Range"),
@@ -143,7 +144,7 @@ struct PublishedPack: Codable, Identifiable {
     }
     /// Import a user-provided, licensed raster MBTiles archive without connecting to the server.
     /// Original files are not modified. This does not certify legal status or map accuracy.
-    func importLocal(_ incoming: URL) async {
+    func importLocal(_ incoming: URL, satellite: Bool = false) async {
         guard !busy else { return }
         busy = true; progress = 0
         defer { busy = false }
@@ -164,12 +165,13 @@ struct PublishedPack: Codable, Identifiable {
             let id = "local-\(String(digest.prefix(24)))"
             let pack = PublishedPack(pack_id: id, scope: "ground", scope_id: "LOCAL", size_bytes: size.int64Value,
                                      sha256: digest, source_version: "user-import", license: "Не указана: ответственность пользователя",
-                                     verified: false, layers: ["raster-mbtiles"])
+                                     verified: false, layers: satellite ? ["raster-mbtiles", "satellite"] : ["raster-mbtiles"])
             let destination = path(for: pack)
             if !FileManager.default.fileExists(atPath: destination.path) {
                 try FileManager.default.moveItem(at: temp, to: destination)
                 staging = nil
             }
+            if satellite { installed.removeAll { $0.pack_id == id } }
             if !installed.contains(where: { $0.pack_id == id }) { installed.append(pack) }
             try persist()
             revision += 1; progress = 1

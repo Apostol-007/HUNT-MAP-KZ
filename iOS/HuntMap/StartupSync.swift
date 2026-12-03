@@ -20,7 +20,7 @@ import Network
     func begin(hosting: HostingOfflineDownloads, tiles: OfflineTileStore,
                protomaps: ProtomapsOfflineStore, model: FieldModel,
                valhalla: ValhallaRoutingStore) {
-        guard !HuntNetworkPolicy.offline, startupTask == nil, !started, !cancelled else { return }
+        guard UserDefaults.standard.bool(forKey: "hunt.startup.autoDownloadPackages"), !HuntNetworkPolicy.offline, startupTask == nil, !started, !cancelled else { return }
         isDownloading = true
         startupTask = Task {
             do { try await Task.sleep(for: .seconds(3)) } catch { return }

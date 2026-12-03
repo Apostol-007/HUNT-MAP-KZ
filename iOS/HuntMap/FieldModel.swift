@@ -88,6 +88,7 @@ struct LocalData: Codable {
     @Published private(set) var fieldFixTime: Date?
     @Published private(set) var fieldSpeed: Double?
     @Published private(set) var fieldAltitude: Double?
+    @Published private(set) var fieldVerticalAccuracy: Double?
     @Published private(set) var fieldHeading: Double?
     @Published private(set) var fieldHeadingIsTrue = false
     @Published private(set) var fieldCourse: Double?
@@ -148,6 +149,9 @@ struct LocalData: Codable {
         reconcileGPS()
     }
     private func reconcileGPS() {
+        let power = UserDefaults.standard.string(forKey: "hunt.gps.power") ?? "outdoor"
+        manager.desiredAccuracy = navigatingRecordedTrack || power == "navigation" ? kCLLocationAccuracyBest : (power == "expedition" ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyBest)
+        manager.distanceFilter = navigatingRecordedTrack || power == "navigation" ? 3 : (power == "expedition" ? 15 : 5)
         let authorized = manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse
         let background = manager.authorizationStatus == .authorizedAlways && needsContinuousGPS
         manager.allowsBackgroundLocationUpdates = background
@@ -483,12 +487,14 @@ struct LocalData: Codable {
               fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
               Date().timeIntervalSince(fix.timestamp) >= -5,
               Date().timeIntervalSince(fix.timestamp) < 30 else {return}
+        if let previous = fieldFixTime, fix.timestamp <= previous { return }
         let p=GeoPoint(fix.coordinate.latitude,fix.coordinate.longitude)
         guard p.valid else {return}
         accuracy=fix.horizontalAccuracy
         fieldFixTime = fix.timestamp
         fieldSpeed = fix.speed >= 0 && fix.speed.isFinite ? fix.speed * 3.6 : nil
         fieldAltitude = fix.verticalAccuracy >= 0 && fix.altitude.isFinite ? fix.altitude : nil
+        fieldVerticalAccuracy = fieldAltitude == nil ? nil : fix.verticalAccuracy
         fieldCourse = fix.course >= 0 && fix.course.isFinite ? fix.course : nil
         coordinate=p
         status="GPS ±\(Int(fix.horizontalAccuracy)) м"

@@ -114,6 +114,8 @@ struct MainView: View {
     @State private var routeDestination: GeoPoint?
     @State private var routeTitle = "Выбранная точка"
     @State private var routeGuidance = false
+    @State private var pendingRouteRecovery: SavedRouteIntent?
+    @State private var showRouteRecovery = false
     @State private var rerouteTime = Date.distantPast
     @State private var navigationPath: [GeoPoint] = []
     @State private var navigationKind = ""
@@ -207,6 +209,10 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: .huntShake)) { _ in showDiagnostics = true }
         .onAppear {
             HuntPerformance.shared.start()
+            if pendingRouteRecovery == nil, let saved = SavedRouteIntent.load() {
+                pendingRouteRecovery = saved
+                showRouteRecovery = true
+            }
             model.setForegroundGPS(scenePhase == .active)
             startupSync.begin(hosting: hosting, tiles: maps, protomaps: protomaps,
                               model: model, valhalla: valhalla)
@@ -218,7 +224,7 @@ struct MainView: View {
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
             guard !Task.isCancelled, !startupSync.presented, !didPrefetchWeather else { return }
             didPrefetchWeather = true
-            if weatherLayer == .none { weatherGrid.load(hourOffset: 0) }
+            if weatherLayer == .none { weatherGrid.load(hourOffset: 0, allowNetwork: false) }
             if !didCleanExports {
                 didCleanExports = true
                 let directory = FileManager.default.temporaryDirectory
@@ -244,6 +250,16 @@ struct MainView: View {
         }
         .onDisappear { playbackTask?.cancel(); legacyRouteTask?.cancel() }
         .onChange(of: online) { _, enabled in if enabled { offlineRoads.clear() } }
+        .alert("Восстановить маршрут?", isPresented: $showRouteRecovery) {
+            Button("Пересчитать от GPS") {
+                if let saved = pendingRouteRecovery {
+                    travelMode = saved.mode
+                    planRoute(to: saved.destination, title: saved.title, via: saved.stops)
+                }
+                pendingRouteRecovery = nil
+            }
+            Button("Не сейчас", role: .cancel) { pendingRouteRecovery = nil; SavedRouteIntent.clear() }
+        } message: { Text("Сохранены назначение и непройденные остановки. Перед ведением проверьте новый маршрут.") }
         .onChange(of: strictNetworkOffline) { _, enabled in
             if enabled {
                 HuntNetworkPolicy.cancelExternalRequests()
@@ -280,12 +296,14 @@ struct MainView: View {
                 }
                 if let stop = plannedStops.first, GeoMath.meters(position, stop) <= max(35, accuracy) {
                     plannedStops.removeFirst()
+                    SavedRouteIntent(destination: destination, title: routeTitle, stops: plannedStops, mode: travelMode).save()
                     model.speakRouteInstruction("Промежуточная точка достигнута.")
                 }
                 refreshNextTurn(at: position)
                 if plannedStops.isEmpty, routeRemainingMeters <= 50, routeDeviationMeters <= max(20, accuracy),
                    GeoMath.meters(position, destination) <= max(20, accuracy) {
                     navigationKind = "Вы достигли точки назначения"
+                    SavedRouteIntent.clear()
                     routeGuidance = false
                     model.stopRecordedRouteGuidance()
                     model.speakRouteInstruction("Вы прибыли.")
@@ -516,7 +534,7 @@ struct MainView: View {
                 addressControls: AnyView(addressIndexControls), onAddressAppear: {
                     addressIndexReady = await addressIndex.isInstalled()
                     addressIndexSummary = await addressIndex.installedSummary()
-                }, addressReady: addressIndexReady, groundCount: model.zones.count)
+                }, addressReady: addressIndexReady, groundCount: model.zones.count, currentPosition: model.coordinate)
                 .huntModal()
         }
         .sheet(isPresented: $showAbout) { AboutHuntView().huntModal() }
@@ -716,7 +734,7 @@ struct MainView: View {
                            track: showTrackOnMap ? (model.tracks.first(where: { $0.id == selectedRecordedTrackID }) ?? model.currentTrack) : nil,
                            navigationPath: navigationPath,
                            replayPosition: replayMapPosition,
-                           tileFiles: maps.paths, tileRevision: maps.revision,
+                           tileFiles: (!effectiveOnlineMap && [MapBasemap.satellite.rawValue, MapBasemap.hybrid.rawValue].contains(mapStyle)) ? maps.satellitePaths : maps.paths, tileRevision: maps.revision,
                            offlineRoadLines: effectiveOnlineMap ? [] : offlineRoads.lines,
                            offlineRoadRevision: offlineRoads.revision,
                            routingGeneration: hosting.installedRoutes.hashValue,
@@ -1058,6 +1076,7 @@ struct MainView: View {
         if !routeGuidance { navigationPath = [] }
         routeDestination = destination
         routeTitle = title
+        SavedRouteIntent(destination: destination, title: title, stops: via, mode: travelMode).save()
         navigationTargetID = markerID
         routeCumulative = []
         routeRemainingMeters = 0
@@ -1301,6 +1320,7 @@ struct MainView: View {
     }
 
     private func stopNavigation() {
+        SavedRouteIntent.clear()
         routeChoices = []
         selectedRouteChoice = 0
         plannedStops = []
@@ -1352,6 +1372,7 @@ struct MainView: View {
         recordedRoutePlay = false
         model.stopRecordedRouteGuidance()
         routeRequestID = nil
+        SavedRouteIntent.clear()
         navigationTargetID = nil
         routeDestination = nil
         routeGuidance = false
@@ -2075,6 +2096,7 @@ struct MainView: View {
                     Text("В этом режиме используются локальные данные. Для обновлений отключите режим.").font(.caption)
                     Text("Базовая карта").font(.headline).foregroundStyle(.white)
                     Button {
+                        mapStyle = MapBasemap.protomaps.rawValue
                         online = false
                     } label: {
                         HStack(spacing: 12) {
@@ -2095,6 +2117,13 @@ struct MainView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.white)
 
+                    Button("Спутник · локальные MBTiles") {
+                        mapStyle = MapBasemap.satellite.rawValue
+                        online = false
+                    }.buttonStyle(.bordered).disabled(maps.satellitePaths.isEmpty)
+                    if maps.satellitePaths.isEmpty {
+                        Text("Импортируйте лицензированные спутниковые MBTiles в менеджере карт.").font(.caption)
+                    }
                     Button {
                         mapStyle = MapBasemap.hybrid.rawValue
                         online = false
@@ -2117,14 +2146,13 @@ struct MainView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.white)
-                    .disabled(protomaps.installed.isEmpty || maps.installed.isEmpty)
+                    .disabled(protomaps.installed.isEmpty || maps.satellitePaths.isEmpty)
 
                     ForEach(MapBasemap.allCases) { basemap in
                         let available = basemap.isAvailable(apiKey: MapTilerConfiguration.apiKey)
                         Button {
-                            guard available else { return }
+                            guard available, !strictNetworkOffline else { return }
                             mapStyle = basemap.rawValue
-                            guard !strictNetworkOffline else { return }
                             online = true
                         } label: {
                             HStack(spacing: 12) {
@@ -2145,8 +2173,8 @@ struct MainView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.white)
-                        .disabled(!available)
-                        .opacity(available ? 1 : 0.55)
+                        .disabled(!available || strictNetworkOffline)
+                        .opacity(available && !strictNetworkOffline ? 1 : 0.55)
                     }
 
                     Text("MBTiles отображаются как подложка, а сохранённые дорожные GeoJSON как линии поверх неё. Без MBTiles офлайн-дороги видны на тёмном фоне, но изображения местности нет.")

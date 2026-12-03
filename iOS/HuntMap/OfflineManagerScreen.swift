@@ -1,4 +1,8 @@
 import SwiftUI
+import UniformTypeIdentifiers
+import AVFoundation
+import CoreLocation
+import HuntCore
 
 struct OfflineManagerScreen: View {
     @ObservedObject var hosting: HostingOfflineDownloads
@@ -11,6 +15,12 @@ struct OfflineManagerScreen: View {
     var onAddressAppear: () async -> Void = {}
     var addressReady = false
     var groundCount = 0
+    var currentPosition: GeoPoint? = nil
+    @State private var importingSatellite = false
+    @State private var importingDEM = false
+    @State private var terrainStatus = "Не проверено"
+    @State private var russianVoice = false
+    @State private var gpsAllowed = false
     @AppStorage("hunt.network.strictOffline") private var strictNetworkOffline = false
     @Environment(\.dismiss) private var dismiss
     @State private var filter: Filter = .all
@@ -44,6 +54,7 @@ struct OfflineManagerScreen: View {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     summary
                     readiness
+                    terrainControls
                     if let addressControls { addressControls.huntSurface() }
                     controls
                     if hosting.busy || protomaps.busy || job != nil { progress }
@@ -76,6 +87,19 @@ struct OfflineManagerScreen: View {
                 Button("Отмена", role: .cancel) { deletePack = nil }
             } message: { Text("Удаляется только выбранный PMTiles. Маршруты и метки сохраняются.") }
         }
+        .fileImporter(isPresented: $importingSatellite, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                Task { await tiles.importLocal(url, satellite: true) }
+            } else if case .failure(let error) = result { terrainStatus = error.localizedDescription }
+        }
+        .fileImporter(isPresented: $importingDEM, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                Task {
+                    do { try await LocalTerrainStore.shared.install(url); await refreshTerrain() }
+                    catch { terrainStatus = error.localizedDescription }
+                }
+            } else if case .failure(let error) = result { terrainStatus = error.localizedDescription }
+        }
         .interactiveDismissDisabled(job != nil)
         .onAppear { catalogAddress = protomaps.catalogAddress; HuntPerformance.shared.markOfflineOpened() }
         .task {
@@ -84,6 +108,10 @@ struct OfflineManagerScreen: View {
             guard !Task.isCancelled else { return }
             showPackages = true
             await onAddressAppear()
+            russianVoice = AVSpeechSynthesisVoice.speechVoices().contains { $0.language.hasPrefix("ru") }
+            let authorization = CLLocationManager().authorizationStatus
+            gpsAllowed = authorization == .authorizedAlways || authorization == .authorizedWhenInUse
+            await refreshTerrain()
             let free = await Task.detached(priority: .utility) {
                 let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 return try? folder?.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
@@ -97,12 +125,40 @@ struct OfflineManagerScreen: View {
             Toggle("Строгий офлайн-режим", isOn: $strictNetworkOffline)
             Text("Проверка перед выездом").font(.headline)
             readinessRow("Карты", ready: !protomaps.installed.isEmpty || !tiles.installed.isEmpty)
+            readinessRow("Спутниковые MBTiles", ready: !tiles.satellitePaths.isEmpty)
+            readinessRow("Разрешение GPS", ready: gpsAllowed)
+            readinessRow("Русский голос в списке iOS", ready: russianVoice)
+            Text("Отклонено запросов: \(HuntNetworkPolicy.blockedRequests) · отменено сессий: \(HuntNetworkPolicy.cancelledSessions)").font(.caption)
             readinessRow("Адресная база", ready: addressReady)
             readinessRow("Valhalla", ready: valhalla.tilesInstalled)
             readinessRow("Границы угодий", ready: groundCount > 0)
             Text("Наличие файлов не подтверждает покрытие маршрута. Проверьте район и построение маршрута без сети.").font(.caption)
             if strictNetworkOffline { Text("Для загрузки пакетов выключите строгий режим.").font(.caption) }
         }.huntSurface()
+    }
+
+    private var terrainControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Спутник и рельеф").font(.headline)
+            Text("Импортируйте только снимки с разрешением на локальное хранение. Тип спутникового файла подтверждает пользователь.").font(.caption)
+            Button("Импорт спутникового MBTiles") { importingSatellite = true }.disabled(tiles.busy)
+            Text(tiles.message).font(.caption)
+            Button("Импорт DEM SRTM (.hgt)") { importingDEM = true }
+            Text(terrainStatus).font(.caption)
+            Button("Проверить высоту в текущей точке") { Task { await refreshTerrain() } }
+            Text("HGT: высоты EGM96 для SRTM; не смешиваются с GPS-высотой.").font(.caption)
+        }.huntSurface()
+    }
+    private func refreshTerrain() async {
+        let count = await LocalTerrainStore.shared.tileCount()
+        terrainStatus = "DEM: \(count) локальных клеток"
+        if let point = currentPosition {
+            do {
+                if let elevation = try await LocalTerrainStore.shared.elevation(at: point) {
+                    terrainStatus += " · высота SRTM: \(Int(elevation.rounded())) м"
+                } else { terrainStatus += " · текущая точка вне данных или NoData" }
+            } catch { terrainStatus += " · " + error.localizedDescription }
+        }
     }
 
     private func readinessRow(_ title: String, ready: Bool) -> some View {

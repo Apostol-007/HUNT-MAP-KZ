@@ -4,9 +4,11 @@ enum HuntNetworkPolicy {
     static let key = "hunt.network.strictOffline"
     static var offline: Bool { UserDefaults.standard.bool(forKey: key) }
     private static let registry = SessionRegistry()
+    static var blockedRequests: Int { registry.blockedCount }
+    static var cancelledSessions: Int { registry.cancelledCount }
 
     static func requireOnline() throws {
-        if offline { throw URLError(.notConnectedToInternet) }
+        if offline { registry.recordBlocked(); throw URLError(.notConnectedToInternet) }
         try Task.checkCancellation()
     }
 
@@ -51,11 +53,17 @@ enum HuntNetworkPolicy {
     private final class SessionRegistry: @unchecked Sendable {
         private let lock = NSLock()
         private var sessions: [ObjectIdentifier: URLSession] = [:]
+        private var blocked = 0
+        private var cancelled = 0
+        var blockedCount: Int { lock.lock(); defer { lock.unlock() }; return blocked }
+        var cancelledCount: Int { lock.lock(); defer { lock.unlock() }; return cancelled }
+        func recordBlocked() { lock.lock(); blocked += 1; lock.unlock() }
 
         func create(delegate: URLSessionDelegate?) throws -> URLSession {
             lock.lock()
             defer { lock.unlock() }
-            try HuntNetworkPolicy.requireOnline()
+            if HuntNetworkPolicy.offline { blocked += 1; throw URLError(.notConnectedToInternet) }
+            try Task.checkCancellation()
             let configuration = URLSessionConfiguration.ephemeral
             configuration.waitsForConnectivity = false
             let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
@@ -72,6 +80,7 @@ enum HuntNetworkPolicy {
         func cancelAll() {
             lock.lock()
             let active = Array(sessions.values)
+            cancelled += active.count
             sessions.removeAll()
             lock.unlock()
             for session in active { session.invalidateAndCancel() }
