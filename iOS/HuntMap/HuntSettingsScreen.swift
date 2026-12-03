@@ -19,7 +19,7 @@ private struct BackupContents {
     var observations:[WildlifeObservation]
     var preferences:BackupPreferences
 }
-@MainActor private enum HuntBackup {
+private enum HuntBackup {
     static let names:Set<String>=["field.json","observations.json","settings.json"]
     static func hash(_ bytes:Data)->String {SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()}
     static func encode(_ content:BackupContents)throws->Data {
@@ -163,14 +163,22 @@ struct HuntSettingsScreen:View {
         Section("Резервное копирование") {
             Text("Файл .huntbackup содержит персональные координаты и фотографии. Не передавайте его посторонним. Карты не включаются.").font(.caption)
             Button("Создать резервную копию") {
-                do {
-                    try model.validateBackupTarget();try observations.validateBackupTarget()
-                    let url=FileManager.default.temporaryDirectory.appendingPathComponent("HUNT-"+UUID().uuidString+".huntbackup")
-                    try HuntBackup.encode(snapshot()).write(to:url,options:[.atomic,.completeFileProtectionUnlessOpen])
-                    shareURL=url;status="Копия подготовлена"
-                } catch {status=error.localizedDescription}
+                guard !busy else { return }
+                busy=true;status="Подготовка резервной копии…"
+                Task {
+                    defer { busy=false }
+                    do {
+                        try model.validateBackupTarget();try observations.validateBackupTarget()
+                        let content=snapshot()
+                        let url=FileManager.default.temporaryDirectory.appendingPathComponent("HUNT-"+UUID().uuidString+".huntbackup")
+                        try await HuntBackgroundWork.run {
+                            try HuntBackup.encode(content).write(to:url,options:[.atomic,.completeFileProtectionUnlessOpen])
+                        }
+                        shareURL=url;status="Копия подготовлена"
+                    } catch {status=error.localizedDescription}
+                }
             }.accessibilityIdentifier("backup_create").disabled(busy)
-            if let shareURL {ShareLink(item:shareURL){Label("Сохранить или передать копию",systemImage:"square.and.arrow.up").accessibilityIdentifier("backup_share")}}
+            if let shareURL {ShareLink(item:shareURL){Label("Сохранить или передать копию",systemImage:"square.and.arrow.up")}.accessibilityIdentifier("backup_share")}
             if let recoveryURL {ShareLink(item:recoveryURL) {Label("Последняя страховочная копия",systemImage:"clock.arrow.circlepath")}}
             Button("Восстановить из файла") {importing=true}.accessibilityIdentifier("backup_import").disabled(busy)
             if !status.isEmpty {Text(status).font(.caption).foregroundStyle(HuntReference.muted)}

@@ -151,8 +151,9 @@ final class HuntSmokeTests: XCTestCase {
         XCTAssertTrue(backup.isHittable)
         backup.tap()
         let share = app.buttons["backup_share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 30), "Backup creation did not expose a shareable file")
         for _ in 0..<5 { if share.isHittable { break }; app.swipeUp() }
-        XCTAssertTrue(share.exists, "Backup creation did not expose a shareable file")
+        XCTAssertTrue(share.isHittable, "Backup share control is not accessible")
         capture("13-backup", app: app)
     }
 

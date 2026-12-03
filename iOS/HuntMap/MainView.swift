@@ -88,6 +88,7 @@ struct MainView: View {
     @State private var addressIndexDownloading = false
     @State private var addressDownloadFraction = 0.0
     @State private var addressRequest: UUID?
+    @State private var addressAllowsNetwork = false
     @State private var addressLoading = false
     @State private var addressMessage = ""
     @AppStorage("hunt.address.history.v1") private var addressHistoryJSON = "[]"
@@ -1813,7 +1814,7 @@ struct MainView: View {
     }
 
     @MainActor
-    private func findAddresses(_ query: String, requestID: UUID) async {
+    private func findAddresses(_ query: String, requestID: UUID, allowNetwork: Bool) async {
         addressLoading = true
         addressResults = []
         addressMessage = ""
@@ -1829,7 +1830,7 @@ struct MainView: View {
         guard !Task.isCancelled, addressRequest == requestID else { return }
         let offlineHits = local.map { AddressHit(title: $0.title, address: $0.address, latitude: $0.latitude, longitude: $0.longitude, house: $0.house) }
         addressResults = offlineHits
-        if !offlineHits.isEmpty || !networkAvailable || HuntNetworkPolicy.offline {
+        if !offlineHits.isEmpty || !allowNetwork || !networkAvailable || HuntNetworkPolicy.offline {
             if offlineHits.isEmpty { addressMessage = "В локальной базе адрес не найден." }
             return
         }
@@ -1924,6 +1925,16 @@ struct MainView: View {
                     Label(stop.address, systemImage: "\(index + 1).circle")
                         .font(.caption)
                     Spacer()
+                    Button {
+                        guard let i = addressStops.firstIndex(where: { $0.id == stop.id }), i > 0 else { return }
+                        addressStops.swapAt(i, i - 1)
+                    } label: { Image(systemName: "arrow.up") }
+                    .disabled(index == 0).accessibilityLabel("Переместить остановку вверх")
+                    Button {
+                        guard let i = addressStops.firstIndex(where: { $0.id == stop.id }), i + 1 < addressStops.count else { return }
+                        addressStops.swapAt(i, i + 1)
+                    } label: { Image(systemName: "arrow.down") }
+                    .disabled(index + 1 >= addressStops.count).accessibilityLabel("Переместить остановку вниз")
                     Button { addressStops.removeAll { $0.id == stop.id } } label: {
                         Image(systemName: "xmark.circle")
                     }
@@ -2002,7 +2013,7 @@ struct MainView: View {
                     Toggle("Автопауза GPS-записи при остановке", isOn: $autoTrackPause).font(.caption)
                     addressIndexControls
                     HuntSearchField(text: $searchText, placeholder: "Город, улица, дом, место")
-                    Button { addressRequest = UUID() } label: {
+                    Button { addressAllowsNetwork = networkAvailable; addressRequest = UUID() } label: {
                         Label("Найти адрес", systemImage: "magnifyingglass")
                             .frame(maxWidth: .infinity)
                     }.buttonStyle(.borderedProminent)
@@ -2054,11 +2065,13 @@ struct MainView: View {
                 guard addressIndexReady, searchText.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3 else { return }
                 do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
                 guard !Task.isCancelled else { return }
+                guard !addressLoading else { return }
+                addressAllowsNetwork = false
                 addressRequest = UUID()
             }
             .task(id: addressRequest) {
                 if let id = addressRequest {
-                    await findAddresses(searchText.trimmingCharacters(in: .whitespacesAndNewlines), requestID: id)
+                    await findAddresses(searchText.trimmingCharacters(in: .whitespacesAndNewlines), requestID: id, allowNetwork: addressAllowsNetwork)
                 }
             }
             .fileImporter(isPresented: $importingAddressIndex, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in

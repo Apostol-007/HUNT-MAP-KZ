@@ -97,3 +97,6 @@ DEM-01: профиль по маршруту с максимум 512 станц�
 
 ## 5.25.2 (135)
 SRC-01/03, PKG-07: canonical address generator uses schema_version=1, addresses/address_fts, optional RTree and catalog matching iOS. Legacy installed database remains supported. OSM named places, roads and POI are included when tagged; no claim of exhaustive official addresses. Fixture runs before Geofabrik download; external availability remains a blocker. Existing database is not replaced by this commit. New CI not verified at commit time.
+
+## 5.25.3 (136)
+SRC-01/OFF-03: automatic address suggestions are local only; explicit search may use MapKit if online and no local matches. NAV-02: stop reordering. DAT-02: move backup encoding and writing off the main thread; expose stable ShareLink identifier and wait for asynchronous completion in UI test. Previous 5.25.2 IPA, Core/server and address build passed; simulator failed three tests. Observation persistence and map screenshot failures remain unconfirmed. New CI pending.
