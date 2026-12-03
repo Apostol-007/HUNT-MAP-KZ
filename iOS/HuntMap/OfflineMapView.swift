@@ -33,6 +33,7 @@ struct OfflineMapView: UIViewRepresentable {
     var followsGPS = false
     var followPosition: GeoPoint? = nil
     var followFixTime: Date? = nil
+    var navigationZoom: Double? = nil
     var courseUp = false
     var gpsCourse: Double? = nil
     var centerRequest: Int = 0
@@ -171,7 +172,7 @@ struct OfflineMapView: UIViewRepresentable {
                                                 centerRequest: centerRequest, zoomCommand: zoomCommand)
         context.coordinator.fitCountryIfNeeded(view: view, command: overviewCommand)
         context.coordinator.fitGroundIfNeeded(view: view, command: groundFitRequest, ground: zones.first(where: { $0.id == highlightedGroundID }))
-        context.coordinator.followGPS(view: view, enabled: followsGPS, position: followPosition, fixTime: followFixTime)
+        context.coordinator.followGPS(view: view, enabled: followsGPS, position: followPosition, fixTime: followFixTime, navigationZoom: navigationZoom)
         context.coordinator.applyCourse(view: view, enabled: courseUp && followsGPS, course: gpsCourse, fixTime: followFixTime)
     }
 
@@ -404,6 +405,7 @@ struct OfflineMapView: UIViewRepresentable {
         private var latestFiles: [URL] = []
         private var centeredOnGPS = false
         private var lastFollowPoint: GeoPoint?
+        private var lastNavigationZoom: Double?
         private var followingGPS = false
         private var courseWasEnabled = false
         private var followValidUntil = Date.distantPast
@@ -431,21 +433,24 @@ struct OfflineMapView: UIViewRepresentable {
                            zoomLevel: 3.25, animated: true)
         }
 
-        func followGPS(view: MLNMapView, enabled: Bool, position: GeoPoint?, fixTime: Date?) {
+        func followGPS(view: MLNMapView, enabled: Bool, position: GeoPoint?, fixTime: Date?, navigationZoom: Double? = nil) {
             guard enabled, let position, position.valid, let fixTime,
                   Date().timeIntervalSince(fixTime) >= -5, Date().timeIntervalSince(fixTime) < 30 else {
                 followingGPS = false
                 lastFollowPoint = nil
+                lastNavigationZoom = nil
                 followValidUntil = .distantPast
                 return
             }
             let initial = !followingGPS
             followingGPS = true
             followValidUntil = fixTime.addingTimeInterval(30)
-            guard initial || lastFollowPoint != position else { return }
+            let zoomChanged = navigationZoom != lastNavigationZoom
+            guard initial || lastFollowPoint != position || zoomChanged else { return }
             lastFollowPoint = position
+            lastNavigationZoom = navigationZoom
             let center = CLLocationCoordinate2D(latitude: position.latitude, longitude: position.longitude)
-            view.setCenter(center, zoomLevel: initial ? max(14, view.zoomLevel) : view.zoomLevel, animated: !initial && !UIAccessibility.isReduceMotionEnabled)
+            view.setCenter(center, zoomLevel: (initial || zoomChanged) ? (navigationZoom ?? max(14, view.zoomLevel)) : view.zoomLevel, animated: !initial && !UIAccessibility.isReduceMotionEnabled)
         }
 
         func applyCourse(view: MLNMapView, enabled: Bool, course: Double?, fixTime: Date?) {

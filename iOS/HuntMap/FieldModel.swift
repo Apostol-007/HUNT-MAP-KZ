@@ -124,6 +124,11 @@ struct LocalData: Codable {
         }
     }
     @Published var paused = false
+    @Published private(set) var automaticallyPaused = false
+    private var stationarySince: Date?
+    private var movementSince: Date?
+    private var stationaryAnchor: GeoPoint?
+    private var autoPauseEnabled: Bool { UserDefaults.standard.bool(forKey: "hunt.track.autoPause") }
     @Published var status = "GPS не запущен"
     @Published var lastWarning = "Границы не загружены"
     @Published var zones: [GeoZone] = [] { didSet { groundGeometryRevision &+= 1 } }
@@ -271,6 +276,7 @@ struct LocalData: Codable {
         }
         currentTrack=track
         recording=true;paused=false
+        automaticallyPaused=false;stationarySince=nil;movementSince=nil;stationaryAnchor=nil
         // Background updates are enabled ONLY after Always authorization; foreground-only
         // recording must never terminate the app because the user denied Always access.
         if manager.authorizationStatus == .authorizedAlways {
@@ -282,7 +288,12 @@ struct LocalData: Codable {
     }
     func togglePause() {
         guard recording, fieldStorageReadable else { return }
+        if automaticallyPaused {
+            automaticallyPaused = false
+            paused = true
+        }
         paused.toggle()
+        stationarySince=nil;movementSince=nil;stationaryAnchor=nil
         newSegment=true
         if !paused { recoveredSession=false }
         lastFix = nil // A paused interval must not create a jump when recording resumes.
@@ -311,6 +322,7 @@ struct LocalData: Codable {
         catch { lastError = "Маршрут сохранён; журнал не удалён: " + error.localizedDescription }
         recoveredSession=false;newSegment=true
         currentTrack=nil;recording=false;paused=false
+        automaticallyPaused=false;stationarySince=nil;movementSince=nil;stationaryAnchor=nil
         lastFix=nil
         if manager.allowsBackgroundLocationUpdates && !navigatingRecordedTrack && monitoredGroundID == nil { manager.allowsBackgroundLocationUpdates=false }
         reconcileGPS()
@@ -473,15 +485,17 @@ struct LocalData: Codable {
               Date().timeIntervalSince(fix.timestamp) < 30 else {return}
         let p=GeoPoint(fix.coordinate.latitude,fix.coordinate.longitude)
         guard p.valid else {return}
-        coordinate=p;accuracy=fix.horizontalAccuracy
+        accuracy=fix.horizontalAccuracy
         fieldFixTime = fix.timestamp
         fieldSpeed = fix.speed >= 0 && fix.speed.isFinite ? fix.speed * 3.6 : nil
         fieldAltitude = fix.verticalAccuracy >= 0 && fix.altitude.isFinite ? fix.altitude : nil
         fieldCourse = fix.course >= 0 && fix.course.isFinite ? fix.course : nil
+        coordinate=p
         status="GPS ±\(Int(fix.horizontalAccuracy)) м"
         checkSelectedGround(fix, point: p)
         updateRecordedGuidance(fix, position: p)
-        if recording && !paused && fieldStorageReadable {
+        updateAutomaticPause(fix, position: p)
+        if recording && !paused && !automaticallyPaused && fieldStorageReadable {
             if !newSegment, let last=lastFix, fix.timestamp.timeIntervalSince(last.timestamp)<1 {return}
             if !newSegment, let last=lastFix {
                 let dt=fix.timestamp.timeIntervalSince(last.timestamp)
@@ -517,6 +531,38 @@ struct LocalData: Codable {
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:UUID().uuidString,content:notification,trigger:nil))
         }
     }
+    private func updateAutomaticPause(_ fix: CLLocation, position: GeoPoint) {
+        guard recording, !paused, autoPauseEnabled else {
+            if automaticallyPaused { newSegment = true; lastFix = nil }
+            automaticallyPaused = false
+            stationarySince = nil; movementSince = nil; stationaryAnchor = nil
+            return
+        }
+        guard fix.horizontalAccuracy <= 20, fix.speed.isFinite, fix.speed >= 0 else {
+            stationarySince = nil; movementSince = nil
+            return
+        }
+        if automaticallyPaused {
+            if fix.speed >= 1.2 {
+                if movementSince == nil { movementSince = fix.timestamp }
+                if let since = movementSince, fix.timestamp.timeIntervalSince(since) >= 5 {
+                    automaticallyPaused = false
+                    newSegment = true; lastFix = nil
+                    stationarySince = nil; movementSince = nil; stationaryAnchor = nil
+                }
+            } else { movementSince = nil }
+        } else if fix.speed <= 0.5 {
+            if stationarySince == nil || stationaryAnchor.map({ GeoMath.meters($0, position) > 20 }) == true {
+                stationarySince = fix.timestamp; stationaryAnchor = position
+            }
+            if let since = stationarySince, fix.timestamp.timeIntervalSince(since) >= 30 {
+                automaticallyPaused = true
+                newSegment = true; lastFix = nil
+            }
+        } else { stationarySince = nil; stationaryAnchor = nil }
+        if automaticallyPaused { status = "Автопауза: ожидание движения" }
+    }
+
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         if (error as NSError).domain == "kCLErrorDomain" && (error as NSError).code == 0 {
             if coordinate == nil { status = "Ожидание GPS-сигнала" }

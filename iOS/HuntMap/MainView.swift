@@ -33,6 +33,8 @@ struct MainView: View {
 
     @AppStorage("hunt.onlineBasemap") private var online = true
     @AppStorage("hunt.navigation.courseUp") private var courseUp = false
+    @AppStorage("hunt.navigation.autoZoom") private var autoNavigationZoom = true
+    @AppStorage("hunt.track.autoPause") private var autoTrackPause = false
     @State private var showReturnPoints = false
     @State private var returnPointMessage = ""
     @State private var azimuthMode = false
@@ -708,6 +710,7 @@ struct MainView: View {
                            followsGPS: (model.recording && !model.paused) || routeGuidance || recordedRouteFollowing,
                            followPosition: model.fieldFixTime.map { Date().timeIntervalSince($0) < 30 && Date().timeIntervalSince($0) >= -5 } == true ? model.coordinate : nil,
                            followFixTime: model.fieldFixTime,
+                           navigationZoom: guidanceCameraZoom,
                            courseUp: courseUp,
                            gpsCourse: (model.fieldSpeed ?? 0) >= 3.6 ? model.fieldCourse : nil,
                            centerRequest: centerRequest,
@@ -1534,6 +1537,14 @@ struct MainView: View {
         model.requestGPS()
     }
 
+    private var guidanceCameraZoom: Double? {
+        guard routeGuidance, autoNavigationZoom, !navigationPath.isEmpty else { return nil }
+        guard !valhallaManeuvers.isEmpty else { return 15 }
+        if nextTurnDistance <= 80 { return 17 }
+        if nextTurnDistance <= 350 { return 16 }
+        return travelMode == .car ? 14 : 16
+    }
+
     private var routeChoicePanel: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Варианты маршрута").font(.caption.bold())
@@ -1616,6 +1627,7 @@ struct MainView: View {
                 Text(navigationKind).font(.caption)
                     .foregroundStyle(navigationPath.isEmpty ? Color.orange : Color.gray)
                 if !routeGuidance && routeChoices.count > 1 { routeChoicePanel }
+                Toggle("Масштаб перед поворотами", isOn: $autoNavigationZoom).font(.caption)
                 if let current = plannedOrigin ?? model.coordinate {
                     let distance = GeoMath.meters(current, destination)
                     Text(String(format: "По прямой: %.0f м · Азимут %d°",
@@ -1937,6 +1949,7 @@ struct MainView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     addressRoutePlanner
+                    Toggle("Автопауза GPS-записи при остановке", isOn: $autoTrackPause).font(.caption)
                     addressIndexControls
                     HuntSearchField(text: $searchText, placeholder: "Город, улица, дом, место")
                     Button { addressRequest = UUID() } label: {
