@@ -45,6 +45,7 @@ import CoreLocation
     }
 
     func refresh(latitude: Double, longitude: Double, strictOffline: Bool, force: Bool = false) {
+        let strictOffline = strictOffline || HuntNetworkPolicy.offline
         let target = CLLocation(latitude: latitude, longitude: longitude)
         if !strictOffline && !force {
             if busy, let previous = lastCoordinate,

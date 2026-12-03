@@ -9,6 +9,9 @@ struct OfflineManagerScreen: View {
     var onCancelStartup: () -> Void = {}
     var addressControls: AnyView? = nil
     var onAddressAppear: () async -> Void = {}
+    var addressReady = false
+    var groundCount = 0
+    @AppStorage("hunt.network.strictOffline") private var strictNetworkOffline = false
     @Environment(\.dismiss) private var dismiss
     @State private var filter: Filter = .all
     @State private var query = ""
@@ -29,7 +32,7 @@ struct OfflineManagerScreen: View {
         (filter == .all || (filter == .installed && installed) || (filter == .missing && !installed))
     }
     private func start(_ operation: @escaping @MainActor () async -> Void) {
-        guard !locked else { return }
+        guard !locked, !strictNetworkOffline else { return }
         job = Task { @MainActor in
             await operation()
             job = nil
@@ -40,6 +43,7 @@ struct OfflineManagerScreen: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     summary
+                    readiness
                     if let addressControls { addressControls.huntSurface() }
                     controls
                     if hosting.busy || protomaps.busy || job != nil { progress }
@@ -68,7 +72,7 @@ struct OfflineManagerScreen: View {
                 Button("Удалить", role: .destructive) {
                     if let item = deletePack { protomaps.delete(item) }
                     deletePack = nil
-                }.disabled(locked)
+                }.disabled(locked || strictNetworkOffline)
                 Button("Отмена", role: .cancel) { deletePack = nil }
             } message: { Text("Удаляется только выбранный PMTiles. Маршруты и метки сохраняются.") }
         }
@@ -88,6 +92,25 @@ struct OfflineManagerScreen: View {
             freeBytes = free
         }
     }
+    private var readiness: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Строгий офлайн-режим", isOn: $strictNetworkOffline)
+            Text("Проверка перед выездом").font(.headline)
+            readinessRow("Карты", ready: !protomaps.installed.isEmpty || !tiles.installed.isEmpty)
+            readinessRow("Адресная база", ready: addressReady)
+            readinessRow("Valhalla", ready: valhalla.tilesInstalled)
+            readinessRow("Границы угодий", ready: groundCount > 0)
+            Text("Наличие файлов не подтверждает покрытие маршрута. Проверьте район и построение маршрута без сети.").font(.caption)
+            if strictNetworkOffline { Text("Для загрузки пакетов выключите строгий режим.").font(.caption) }
+        }.huntSurface()
+    }
+
+    private func readinessRow(_ title: String, ready: Bool) -> some View {
+        Label(title + (ready ? " · есть локальные данные" : " · не установлено"), systemImage: ready ? "checkmark.circle" : "exclamationmark.circle")
+            .font(.caption)
+            .foregroundStyle(ready ? Color.green : Color.orange)
+    }
+
     private var summary: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Установленные данные").font(.headline).accessibilityIdentifier("offline_manager_ready")
@@ -135,7 +158,7 @@ struct OfflineManagerScreen: View {
             HStack(spacing: 8) {
                 HuntAction(title: "Обновить каталог", symbol: "arrow.clockwise") {
                     start { await hosting.refresh(); if !Task.isCancelled { await protomaps.refresh() } }
-                }.disabled(locked)
+                }.disabled(locked || strictNetworkOffline)
             }
             if startupBusy {
                 Text("Синхронизация выполняется в фоне.").font(.caption).foregroundStyle(.orange)
@@ -175,11 +198,11 @@ struct OfflineManagerScreen: View {
                         if !current && availableIDs.contains(item.id) {
                             HuntAction(title: existing == nil ? "Скачать" : "Обновить", symbol: "arrow.down.circle") {
                                 start { await protomaps.downloadPack(id: item.id) }
-                            }.disabled(locked)
+                            }.disabled(locked || strictNetworkOffline)
                         }
                         if let existing {
                             Button("Удалить пакет", role: .destructive) { deletePack = existing }
-                                .font(.caption).disabled(locked)
+                                .font(.caption).disabled(locked || strictNetworkOffline)
                         }
                     }.huntSurface()
                 }
@@ -199,7 +222,7 @@ struct OfflineManagerScreen: View {
                         if !installed {
                             HuntAction(title: "Скачать", symbol: "arrow.down.circle") {
                                 start { await hosting.installMap(item, tiles: tiles) }
-                            }.disabled(locked)
+                            }.disabled(locked || strictNetworkOffline)
                         }
                     }.huntSurface()
                 }
@@ -217,7 +240,7 @@ struct OfflineManagerScreen: View {
                         packageTitle(item.name, detail: size(item.bytes), state: installed ? "Установлено · по ID" : "Доступно")
                         HuntAction(title: installed ? "Проверить и обновить" : "Скачать", symbol: "arrow.down.circle") {
                             start { await hosting.installRoute(item) }
-                        }.disabled(locked)
+                        }.disabled(locked || strictNetworkOffline)
                     }.huntSurface()
                 }
             }
@@ -230,7 +253,7 @@ struct OfflineManagerScreen: View {
             Text(valhalla.status).font(.caption).foregroundStyle(HuntReference.muted)
             HuntAction(title: "Проверить офлайн-навигацию", symbol: "arrow.clockwise") {
                 start { await valhalla.downloadFromHosting() }
-            }.disabled(locked)
+            }.disabled(locked || strictNetworkOffline)
             Text("Рельеф DEM: отдельный каталог пока не подключён.").font(.caption).foregroundStyle(HuntReference.muted)
         }.huntSurface()
     }

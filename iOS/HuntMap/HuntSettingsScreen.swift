@@ -75,6 +75,8 @@ struct HuntSettingsScreen:View {
     let onDiagnostics:()->Void
     @Environment(\.dismiss) private var dismiss
     @AppStorage("hunt.map.style") private var style="protomaps"
+    @AppStorage("hunt.network.strictOffline") private var strictNetworkOffline = false
+    @AppStorage("hunt.track.autoPause") private var autoTrackPause = false
     @AppStorage("hunt.weather.windMS") private var windMS=false
     @AppStorage("hunt.navigation.voice") private var voiceGuidance=true
     @AppStorage("hunt.navigation.courseUp") private var courseUp=false
@@ -90,13 +92,16 @@ struct HuntSettingsScreen:View {
         NavigationStack {
             Form {
                 Section("Карта") {
-                    Toggle("Онлайн-подложка",isOn:$online)
+                    Toggle("Строгий офлайн-режим", isOn: $strictNetworkOffline)
+                    Toggle("Онлайн-подложка",isOn:$online).disabled(strictNetworkOffline)
+                    Text("Для загрузки новых данных отключите строгий режим. GPS и локальные пакеты доступны.").font(.caption)
                     Toggle("Охотугодья",isOn:$grounds)
                     Toggle("Метки",isOn:$markers)
                     Toggle("GPS на карте",isOn:$gps)
                     Toggle("Треки на карте",isOn:$track)
                 }
                 Section("GPS и навигация") {
+                    Toggle("Автопауза записи GPS", isOn: $autoTrackPause)
                     Toggle("Голосовое сопровождение маршрута", isOn: $voiceGuidance)
                     Toggle("Поворот карты по курсу движения", isOn: $courseUp)
                     Text("На экране используется установленный русский голос iOS. В фоне — звуковые уведомления при отклонении и прибытии, если разрешены.").font(.caption)

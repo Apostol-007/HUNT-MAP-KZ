@@ -32,6 +32,9 @@ struct MainView: View {
     @State private var didCleanExports = false
 
     @AppStorage("hunt.onlineBasemap") private var online = true
+    @AppStorage("hunt.network.strictOffline") private var strictNetworkOffline = false
+    private var networkAvailable: Bool { !strictNetworkOffline && connectivity.connected }
+    private var effectiveOnlineMap: Bool { online && !strictNetworkOffline }
     @AppStorage("hunt.navigation.courseUp") private var courseUp = false
     @AppStorage("hunt.navigation.autoZoom") private var autoNavigationZoom = true
     @AppStorage("hunt.track.autoPause") private var autoTrackPause = false
@@ -233,7 +236,7 @@ struct MainView: View {
             model.setForegroundGPS(phase == .active)
             if phase == .active && tab == .services { refreshWeatherOnLaunch() }
         }
-        .onChange(of: connectivity.connected) { _, connected in
+        .onChange(of: networkAvailable) { _, connected in
             if connected && tab == .services { refreshWeatherOnLaunch() }
         }
         .onChange(of: weatherLayer) { _, value in
@@ -241,6 +244,18 @@ struct MainView: View {
         }
         .onDisappear { playbackTask?.cancel(); legacyRouteTask?.cancel() }
         .onChange(of: online) { _, enabled in if enabled { offlineRoads.clear() } }
+        .onChange(of: strictNetworkOffline) { _, enabled in
+            if enabled {
+                online = false
+                startupSync.skip()
+                nativePacks.pause()
+                addressRequest = nil
+                weatherGrid.load(hourOffset: weatherGrid.chosenOffset, allowNetwork: false)
+                if let point = forecastPoint ?? model.coordinate {
+                    weather.refresh(latitude: point.latitude, longitude: point.longitude, strictOffline: true)
+                }
+            }
+        }
     }
 
     private var guidanceLayout: some View {
@@ -441,7 +456,7 @@ struct MainView: View {
     private var servicePresentation: some View {
         AnyView(editingPresentation)
         .sheet(isPresented: $showWeather) {
-            WeatherPanel(service: weather, coordinate: forecastPoint ?? model.coordinate, online: connectivity.connected)
+            WeatherPanel(service: weather, coordinate: forecastPoint ?? model.coordinate, online: networkAvailable)
                 .huntModal()
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -463,7 +478,7 @@ struct MainView: View {
                             weatherGridStatus: weatherGrid.status, weatherPointStatus: weather.message,
                             startupStatus: startupSync.title + " · " + startupSync.detail,
                             startupErrors: startupSync.errors,
-                            internetConnected: connectivity.connected,
+                            internetConnected: networkAvailable,
                             weatherLayer: weatherLayer.rawValue,
                             navigationStatus: navigationKind,
                             protomapsStatus: protomaps.status,
@@ -496,7 +511,10 @@ struct MainView: View {
         .sheet(isPresented: $showOfflineManager) {
             OfflineManagerScreen(hosting: hosting, tiles: maps, protomaps: protomaps, valhalla: valhalla,
                 startupBusy: startupSync.presented || startupSync.isDownloading, onCancelStartup: { startupSync.skip() },
-                addressControls: AnyView(addressIndexControls), onAddressAppear: { addressIndexReady = await addressIndex.isInstalled() })
+                addressControls: AnyView(addressIndexControls), onAddressAppear: {
+                    addressIndexReady = await addressIndex.isInstalled()
+                    addressIndexSummary = await addressIndex.installedSummary()
+                }, addressReady: addressIndexReady, groundCount: model.zones.count)
                 .huntModal()
         }
         .sheet(isPresented: $showAbout) { AboutHuntView().huntModal() }
@@ -697,14 +715,14 @@ struct MainView: View {
                            navigationPath: navigationPath,
                            replayPosition: replayMapPosition,
                            tileFiles: maps.paths, tileRevision: maps.revision,
-                           offlineRoadLines: online ? [] : offlineRoads.lines,
+                           offlineRoadLines: effectiveOnlineMap ? [] : offlineRoads.lines,
                            offlineRoadRevision: offlineRoads.revision,
                            routingGeneration: hosting.installedRoutes.hashValue,
                            nativeOfflineStyleURL: nativePacks.styleURL,
                            protomapsOnlineStyleURL: protomaps.onlineStyleURL,
                            protomapsOfflineStyleURL: protomaps.offlineStyleURL,
                            protomapsHybridStyleURL: protomaps.hybridOfflineStyleURL,
-                           online: online, selectedZone: $zone,
+                           online: effectiveOnlineMap, selectedZone: $zone,
                            weatherGrid: tab == .map && weatherLayer != .none ? weatherGrid.grid : nil,
                            weatherLayer: tab == .map ? weatherLayer : .none,
                            followsGPS: (model.recording && !model.paused) || routeGuidance || recordedRouteFollowing,
@@ -1779,7 +1797,7 @@ struct MainView: View {
         guard !Task.isCancelled, addressRequest == requestID else { return }
         let offlineHits = local.map { AddressHit(title: $0.title, address: $0.address, latitude: $0.latitude, longitude: $0.longitude, house: $0.house) }
         addressResults = offlineHits
-        if !offlineHits.isEmpty || !connectivity.connected {
+        if !offlineHits.isEmpty || !networkAvailable {
             if offlineHits.isEmpty { addressMessage = "В локальной базе адрес не найден." }
             return
         }
@@ -1929,7 +1947,7 @@ struct MainView: View {
                     } catch { addressIndexStatus = error.localizedDescription }
                 }
             }.buttonStyle(.borderedProminent)
-            .disabled(addressIndexDownloading || !connectivity.connected)
+            .disabled(addressIndexDownloading || !networkAvailable)
             if addressIndexDownloading {
                 ProgressView(value: addressDownloadFraction)
                 Text(addressDownloadFraction >= 1 ? "Проверка SHA-256 и установка…" : "\(Int(addressDownloadFraction * 100))% загружено")
@@ -1956,8 +1974,8 @@ struct MainView: View {
                         Label("Найти адрес", systemImage: "magnifyingglass")
                             .frame(maxWidth: .infinity)
                     }.buttonStyle(.borderedProminent)
-                    .disabled(searchText.trimmingCharacters(in: .whitespacesAndNewlines).count < 3 || (!connectivity.connected && !addressIndexReady) || addressLoading)
-                    if !connectivity.connected {
+                    .disabled(searchText.trimmingCharacters(in: .whitespacesAndNewlines).count < 3 || (!networkAvailable && !addressIndexReady) || addressLoading)
+                    if !networkAvailable {
                         Text(addressIndexReady ? "Офлайн-поиск по загруженной базе адресов." : "Загрузите базу для поиска новых адресов без интернета.")
                             .font(.caption).foregroundStyle(HuntReference.muted)
                     }
@@ -2051,6 +2069,8 @@ struct MainView: View {
                     Text("Картографический движок: MapLibre Native")
                         .font(.caption).foregroundStyle(HuntReference.muted)
 
+                    Toggle("Строгий офлайн-режим", isOn: $strictNetworkOffline)
+                    Text("В этом режиме используются локальные данные. Для обновлений отключите режим.").font(.caption)
                     Text("Базовая карта").font(.headline).foregroundStyle(.white)
                     Button {
                         online = false
@@ -2102,6 +2122,7 @@ struct MainView: View {
                         Button {
                             guard available else { return }
                             mapStyle = basemap.rawValue
+                            guard !strictNetworkOffline else { return }
                             online = true
                         } label: {
                             HStack(spacing: 12) {

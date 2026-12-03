@@ -20,7 +20,7 @@ import Network
     func begin(hosting: HostingOfflineDownloads, tiles: OfflineTileStore,
                protomaps: ProtomapsOfflineStore, model: FieldModel,
                valhalla: ValhallaRoutingStore) {
-        guard startupTask == nil, !started, !cancelled else { return }
+        guard !HuntNetworkPolicy.offline, startupTask == nil, !started, !cancelled else { return }
         isDownloading = true
         startupTask = Task {
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
@@ -31,6 +31,7 @@ import Network
 
     func skip() {
         cancelled = true
+        isDownloading = false
         startupTask?.cancel()
         releaseTask?.cancel()
         presented = false
@@ -55,7 +56,7 @@ import Network
     func start(hosting: HostingOfflineDownloads, tiles: OfflineTileStore,
                protomaps: ProtomapsOfflineStore, model: FieldModel,
                valhalla: ValhallaRoutingStore) async {
-        guard !started else { return }
+        guard !HuntNetworkPolicy.offline, !started else { return }
         started = true
         defer { releaseTask?.cancel(); isDownloading = false; presented = false }
         guard !cancelled, !Task.isCancelled else { return }
