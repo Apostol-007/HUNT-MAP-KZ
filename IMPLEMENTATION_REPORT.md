@@ -100,3 +100,6 @@ SRC-01/03, PKG-07: canonical address generator uses schema_version=1, addresses/
 
 ## 5.25.3 (136)
 SRC-01/OFF-03: automatic address suggestions are local only; explicit search may use MapKit if online and no local matches. NAV-02: stop reordering. DAT-02: move backup encoding and writing off the main thread; expose stable ShareLink identifier and wait for asynchronous completion in UI test. Previous 5.25.2 IPA, Core/server and address build passed; simulator failed three tests. Observation persistence and map screenshot failures remain unconfirmed. New CI pending.
+
+## 5.25.4 (137)
+SRC-01/PKG-02: attach SQLite importer to shared controls so both search and offline manager can import; refresh summary after installation. HNT/DAT: sanitize invalid GPS metadata before creating observation. UI regression tests wait for actual save completion and use screen screenshot rather than app snapshot; app foreground assertions retained. CI on 5.25.3: IPA/Core/server/address success, simulator still running at inspection. New build not yet verified.

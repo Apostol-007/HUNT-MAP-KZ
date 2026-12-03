@@ -6,7 +6,7 @@ final class HuntSmokeTests: XCTestCase {
     }
 
     private func capture(_ name: String, app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -127,7 +127,14 @@ final class HuntSmokeTests: XCTestCase {
         let name=app.textFields["observation_species"]
         XCTAssertTrue(name.waitForExistence(timeout:15))
         name.tap();name.typeText(species)
-        app.buttons["observation_save"].tap()
+        let save = app.buttons["observation_save"]
+        let enabled = NSPredicate(format: "enabled == true")
+        expectation(for: enabled, evaluatedWith: save)
+        waitForExpectations(timeout: 15)
+        save.tap()
+        let editorClosed = NSPredicate(format: "exists == false")
+        expectation(for: editorClosed, evaluatedWith: name)
+        waitForExpectations(timeout: 15)
         let id="observation_record_"+species
         XCTAssertTrue(app.staticTexts[id].waitForExistence(timeout:15))
         app.terminate()

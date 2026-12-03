@@ -15,3 +15,8 @@
 ## 5.25.2 (135)
 - Align address builder and CI manifest with installed iOS schema; add spatial index and offline fixtures.
 - Preserve existing address packages and prevent interrupted installation.
+
+## 5.25.4 (137)
+- Shared address importer and refreshed installed summary.
+- Validate observation GPS metadata and wait for save in UI test.
+- Capture screen without requesting an application snapshot.

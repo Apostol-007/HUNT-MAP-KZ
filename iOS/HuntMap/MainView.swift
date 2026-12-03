@@ -2003,6 +2003,22 @@ struct MainView: View {
             if !addressIndexStatus.isEmpty { Text(addressIndexStatus).font(.caption) }
             Text("Данные адресов: © OpenStreetMap contributors, ODbL").font(.caption2)
         }
+            .fileImporter(isPresented: $importingAddressIndex, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else { return }
+                    Task {
+                        addressIndexStatus = "Установка базы…"
+                        do {
+                            try await addressIndex.install(url)
+                            addressIndexReady = true
+                            addressIndexSummary = await addressIndex.installedSummary()
+                            addressIndexStatus = "Адресная база установлена"
+                        } catch { addressIndexStatus = error.localizedDescription }
+                    }
+                case .failure(let error): addressIndexStatus = error.localizedDescription
+                }
+            }
     }
 
     private var mapSearchSheet: some View {
@@ -2072,21 +2088,6 @@ struct MainView: View {
             .task(id: addressRequest) {
                 if let id = addressRequest {
                     await findAddresses(searchText.trimmingCharacters(in: .whitespacesAndNewlines), requestID: id, allowNetwork: addressAllowsNetwork)
-                }
-            }
-            .fileImporter(isPresented: $importingAddressIndex, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
-                    Task {
-                        addressIndexStatus = "Установка базы…"
-                        do {
-                            try await addressIndex.install(url)
-                            addressIndexReady = true
-                            addressIndexStatus = "Адресная база установлена"
-                        } catch { addressIndexStatus = error.localizedDescription }
-                    }
-                case .failure(let error): addressIndexStatus = error.localizedDescription
                 }
             }
             .onChange(of: searchText) { _, _ in
