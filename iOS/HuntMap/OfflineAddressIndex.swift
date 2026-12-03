@@ -93,7 +93,7 @@ actor OfflineAddressIndex {
         request.timeoutInterval = 30
         request.cachePolicy = .reloadIgnoringLocalCacheData
         try HuntNetworkPolicy.requireOnline()
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await HuntNetworkPolicy.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 65536 else {
             throw failure("Каталог адресов недоступен")
         }
@@ -122,8 +122,8 @@ actor OfflineAddressIndex {
         let resumeHash = try? String(contentsOf: resumeHashFile, encoding: .utf8)
         let resumeData = resumeHash == catalog.sha256 ? try? Data(contentsOf: resumeFile) : nil
         let observer = AddressDownloadProgress(expected: catalog.size_bytes, report: progress)
-        let session = URLSession(configuration: .default, delegate: observer, delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
+        let session = try HuntNetworkPolicy.session(delegate: observer)
+        defer { HuntNetworkPolicy.finish(session) }
         let temporary: URL
         let reply: URLResponse
         do {
@@ -144,10 +144,11 @@ actor OfflineAddressIndex {
             }
             throw error
         }
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try HuntNetworkPolicy.requireOnline()
         try? FileManager.default.removeItem(at: resumeFile)
         try? FileManager.default.removeItem(at: resumeHashFile)
         progress(1)
-        defer { try? FileManager.default.removeItem(at: temporary) }
         guard (reply as? HTTPURLResponse)?.statusCode == 200,
               reply.url?.scheme == "https", reply.url?.host == catalogURL.host,
               Int64(try temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1) == catalog.size_bytes else {

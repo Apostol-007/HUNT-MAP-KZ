@@ -246,10 +246,12 @@ struct MainView: View {
         .onChange(of: online) { _, enabled in if enabled { offlineRoads.clear() } }
         .onChange(of: strictNetworkOffline) { _, enabled in
             if enabled {
+                HuntNetworkPolicy.cancelExternalRequests()
                 online = false
                 startupSync.skip()
                 nativePacks.pause()
                 addressRequest = nil
+                addressLoading = false
                 weatherGrid.load(hourOffset: weatherGrid.chosenOffset, allowNetwork: false)
                 if let point = forecastPoint ?? model.coordinate {
                     weather.refresh(latitude: point.latitude, longitude: point.longitude, strictOffline: true)
@@ -1797,7 +1799,7 @@ struct MainView: View {
         guard !Task.isCancelled, addressRequest == requestID else { return }
         let offlineHits = local.map { AddressHit(title: $0.title, address: $0.address, latitude: $0.latitude, longitude: $0.longitude, house: $0.house) }
         addressResults = offlineHits
-        if !offlineHits.isEmpty || !networkAvailable {
+        if !offlineHits.isEmpty || !networkAvailable || HuntNetworkPolicy.offline {
             if offlineHits.isEmpty { addressMessage = "В локальной базе адрес не найден." }
             return
         }

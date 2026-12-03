@@ -269,7 +269,7 @@ enum ValhallaPolyline6 {
             request.cachePolicy = .reloadIgnoringLocalCacheData
             request.timeoutInterval = 25
             try HuntNetworkPolicy.requireOnline()
-            let (manifestData, reply) = try await URLSession.shared.data(for: request)
+            let (manifestData, reply) = try await HuntNetworkPolicy.data(for: request)
             guard (reply as? HTTPURLResponse)?.statusCode == 200,
                   manifestData.count < 100_000,
                   let object = try JSONSerialization.jsonObject(with: manifestData) as? [String: Any],
@@ -301,7 +301,7 @@ enum ValhallaPolyline6 {
             var downloadRequest = URLRequest(url: remote)
             downloadRequest.timeoutInterval = 120
             try HuntNetworkPolicy.requireOnline()
-            let (temporary, response) = try await URLSession.shared.download(for: downloadRequest)
+            let (temporary, response) = try await HuntNetworkPolicy.download(for: downloadRequest)
             guard (response as? HTTPURLResponse)?.statusCode == 200,
                   let size = (try FileManager.default.attributesOfItem(atPath: temporary.path)[.size] as? NSNumber)?.int64Value,
                   size == bytes else {

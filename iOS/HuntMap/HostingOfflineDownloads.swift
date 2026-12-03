@@ -132,7 +132,7 @@ struct HostingZonePack: Decodable, Identifiable {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 8
         try HuntNetworkPolicy.requireOnline()
-        let (data, reply) = try await URLSession.shared.data(for: request)
+        let (data, reply) = try await HuntNetworkPolicy.data(for: request)
         guard (reply as? HTTPURLResponse)?.statusCode == 200 else { throw HostingError.invalidCatalog }
         return data
     }
@@ -181,7 +181,7 @@ struct HostingZonePack: Decodable, Identifiable {
         var request = URLRequest(url: url)
         request.timeoutInterval = 60
         try HuntNetworkPolicy.requireOnline()
-        let (temporary, response) = try await URLSession.shared.download(for: request)
+        let (temporary, response) = try await HuntNetworkPolicy.download(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200,
               (try? temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) == bytes,
               try await HuntBackgroundWork.digest(temporary).lowercased() == hash.lowercased() else { throw HostingError.corrupt }

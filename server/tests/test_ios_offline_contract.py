@@ -53,7 +53,8 @@ def test_downloaded_roads_are_visible_offline_and_local_tiles_allowed():
     project = (ROOT / 'iOS/project.yml').read_text()
     assert 'NSAllowsLocalNetworking: true' in project
     assert 'OFFLINE|ROAD' in source
-    assert 'offlineRoadLines: online ? [] : offlineRoads.lines' in main
+    assert 'offlineRoadLines: effectiveOnlineMap ? [] : offlineRoads.lines' in main
+    assert 'online && !strictNetworkOffline' in main
     assert 'installedRoadFiles(in bounds:' in hosting
     assert 'Data(contentsOf: file)' in road
     assert 'Task.detached(priority: .utility)' in road
@@ -422,3 +423,17 @@ def test_address_route_planner_uses_selected_origin():
     assert "origin: plannedOrigin" in main
     assert "refreshNextTurn(at: plannedOrigin ?? model.coordinate ?? current)" in main
     assert "Маршрут от GPS" in main
+
+
+def test_strict_offline_cancels_owned_external_sessions_and_keeps_local_map():
+    policy = (IOS / "HuntNetworkPolicy.swift").read_text()
+    main = (IOS / "MainView.swift").read_text()
+    assert 'session.invalidateAndCancel()' in policy
+    assert 'HuntNetworkPolicy.cancelExternalRequests()' in main
+    assert 'online: effectiveOnlineMap' in main
+    assert 'HuntNetworkPolicy.offline' in (IOS / "StartupSync.swift").read_text()
+    for filename in ["WeatherGridService.swift","WeatherService.swift","OfflineAddressIndex.swift","HostingOfflineDownloads.swift","ProtomapsOfflineStore.swift","BoundaryDownloader.swift","WildlifeUpdater.swift","GBIFDiscovery.swift","ProtomapsAssets.swift","ValhallaLocalEngine.swift"]:
+        source = (IOS / filename).read_text()
+        assert 'URLSession.shared.data(' not in source, filename
+        assert 'URLSession.shared.download(' not in source, filename
+        assert 'HuntNetworkPolicy.requireOnline()' in source, filename

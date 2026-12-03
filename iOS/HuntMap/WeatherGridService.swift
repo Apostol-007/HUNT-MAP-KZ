@@ -224,7 +224,7 @@ struct ForecastGrid: Codable {
                     var request = URLRequest(url: endpoint)
                     request.timeoutInterval = 16
                     try HuntNetworkPolicy.requireOnline()
-                    var (data, response) = try await URLSession.shared.data(for: request)
+                    var (data, response) = try await HuntNetworkPolicy.data(for: request)
                     if let http = response as? HTTPURLResponse, http.statusCode == 400 {
                         var fallback = url
                         fallback.queryItems?.removeAll { $0.name == "start_hour" || $0.name == "end_hour" }
@@ -232,7 +232,7 @@ struct ForecastGrid: Codable {
                         if let fallbackURL = fallback.url {
                             request.url = fallbackURL
                             try HuntNetworkPolicy.requireOnline()
-                            (data, response) = try await URLSession.shared.data(for: request)
+                            (data, response) = try await HuntNetworkPolicy.data(for: request)
                         }
                     }
                     guard let http = response as? HTTPURLResponse else {
