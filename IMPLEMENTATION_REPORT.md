@@ -94,3 +94,6 @@
 ## Дополнение 5.25.1 (134)
 
 DEM-01: профиль по маршруту с максимум 512 станциями, минимум/максимум, набор/спуск без соединения NoData. DEM-03 не реализован. PKG-04/DIA-01: проверка SHA-256 установленных PMTiles/MBTiles без удаления, проверка bbox текущей позиции (не гарантия тайлов). Исправлен устаревший тест startup weather: загрузка кэша без сети. CI 47101713502: IPA success, Swift/server failure из-за старого assertion; Geofabrik недоступен в 47101713461, публикация адресной базы не подтверждена. Новые тесты TerrainProfileTests добавлены, результат CI не известен. Остальные ограничения сохраняются.
+
+## 5.25.2 (135)
+SRC-01/03, PKG-07: canonical address generator uses schema_version=1, addresses/address_fts, optional RTree and catalog matching iOS. Legacy installed database remains supported. OSM named places, roads and POI are included when tagged; no claim of exhaustive official addresses. Fixture runs before Geofabrik download; external availability remains a blocker. Existing database is not replaced by this commit. New CI not verified at commit time.

@@ -11,3 +11,7 @@
 - Local DEM route profile with bounded samples and explicit gaps.
 - Installed map SHA-256 verification and current position bbox check.
 - Update offline weather regression test.
+
+## 5.25.2 (135)
+- Align address builder and CI manifest with installed iOS schema; add spatial index and offline fixtures.
+- Preserve existing address packages and prevent interrupted installation.

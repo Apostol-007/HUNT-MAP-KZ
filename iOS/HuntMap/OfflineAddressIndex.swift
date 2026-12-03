@@ -54,6 +54,7 @@ actor OfflineAddressIndex {
         defer { try? FileManager.default.removeItem(at: temp) }
         try FileManager.default.copyItem(at: source, to: temp)
         try validate(temp)
+        try Task.checkCancellation()
         if isInstalled() {
             _ = try FileManager.default.replaceItemAt(file, withItemAt: temp)
         } else { try FileManager.default.moveItem(at: temp, to: file) }
@@ -163,7 +164,7 @@ actor OfflineAddressIndex {
         }
         let actual = hash.finalize().map { String(format: "%02x", $0) }.joined()
         guard actual == catalog.sha256.lowercased() else { throw failure("SHA-256 адресной базы не совпадает") }
-        try Task.checkCancellation()
+        try HuntNetworkPolicy.requireOnline()
         try install(temporary)
         try data.write(to: catalogReceipt, options: .atomic)
     }
@@ -175,9 +176,14 @@ actor OfflineAddressIndex {
         defer { sqlite3_close(db) }
         let scale = max(0.2, cos(latitude * .pi / 180))
         // Bounded local search. Do not return a distant building as the tapped address.
+        var probe: OpaquePointer?
+        let indexed = sqlite3_prepare_v2(db, "SELECT id FROM address_rtree LIMIT 1", -1, &probe, nil) == SQLITE_OK
+        sqlite3_finalize(probe)
+        let source = indexed ? "addresses a JOIN address_rtree r ON r.id=a.id" : "addresses a"
+        let bounds = indexed ? "r.max_lat >= ? AND r.min_lat <= ? AND r.max_lon >= ? AND r.min_lon <= ?" : "lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?"
         let sql = """
-            SELECT name,address,house,lat,lon FROM addresses
-            WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
+            SELECT name,address,house,lat,lon FROM \(source)
+            WHERE \(bounds)
               AND house IS NOT NULL AND house <> ''
             ORDER BY (lat-?)*(lat-?) + (lon-?)*(lon-?)*?
             LIMIT 1
