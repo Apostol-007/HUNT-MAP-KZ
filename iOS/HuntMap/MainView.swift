@@ -65,6 +65,8 @@ struct MainView: View {
     @State private var searchText = ""
     @State private var addressOrigin: AddressHit?
     @State private var addressDestination: AddressHit?
+    @State private var addressStops: [AddressHit] = []
+    @State private var plannedStops: [GeoPoint] = []
     @State private var plannedOrigin: GeoPoint?
     @State private var addressResults: [AddressHit] = []
     @State private var addressIndex = OfflineAddressIndex()
@@ -243,7 +245,7 @@ struct MainView: View {
                 weather.updateIfNeeded(latitude: point.latitude, longitude: point.longitude)
             }
             if newPoint != nil, navigationKind == "Ожидание GPS", let destination = routeDestination {
-                planRoute(to: destination, title: routeTitle, markerID: navigationTargetID)
+                planRoute(to: destination, title: routeTitle, markerID: navigationTargetID, via: plannedStops)
             }
             if let position = newPoint, routeGuidance, let destination = routeDestination {
                 let now = Date()
@@ -254,8 +256,12 @@ struct MainView: View {
                     offRouteSince = nil
                     return
                 }
+                if let stop = plannedStops.first, GeoMath.meters(position, stop) <= max(35, accuracy) {
+                    plannedStops.removeFirst()
+                    model.speakRouteInstruction("Промежуточная точка достигнута.")
+                }
                 refreshNextTurn(at: position)
-                if routeRemainingMeters <= 50, routeDeviationMeters <= max(20, accuracy),
+                if plannedStops.isEmpty, routeRemainingMeters <= 50, routeDeviationMeters <= max(20, accuracy),
                    GeoMath.meters(position, destination) <= max(20, accuracy) {
                     navigationKind = "Вы достигли точки назначения"
                     routeGuidance = false
@@ -271,7 +277,7 @@ struct MainView: View {
                         rerouteTime = now
                         offRouteSince = nil
                         model.speakRouteInstruction("Перестраиваю маршрут.")
-                        planRoute(to: destination, title: routeTitle, markerID: navigationTargetID)
+                        planRoute(to: destination, title: routeTitle, markerID: navigationTargetID, via: plannedStops)
                     }
                 } else { offRouteSince = nil }
             }
@@ -1013,8 +1019,9 @@ struct MainView: View {
         routeGuidance = false
         planRoute(to: marker.coordinate, title: marker.title, markerID: id)
     }
-    private func planRoute(to destination: GeoPoint, title: String, markerID: UUID? = nil, origin: GeoPoint? = nil) {
+    private func planRoute(to destination: GeoPoint, title: String, markerID: UUID? = nil, origin: GeoPoint? = nil, via: [GeoPoint] = []) {
         plannedOrigin = origin
+        plannedStops = via
         azimuthMode = false
         legacyRouteTask?.cancel()
         routeRequestID = nil
@@ -1045,7 +1052,7 @@ struct MainView: View {
             navigationKind = "Valhalla · расчёт по локальным дорогам…"
             Task {
                 do {
-                    let result = try await valhalla.route(from: current, to: destination, mode: chosenMode)
+                    let result = try await valhalla.route(from: current, to: destination, mode: chosenMode, via: via)
                     guard routeRequestID == requestID, routeDestination == destination else { return }
                     navigationPath = result.path
                     valhallaManeuvers = result.maneuvers
@@ -1058,12 +1065,21 @@ struct MainView: View {
                     AppDiagnosticLog.shared.recordError(subsystem: "Навигация",
                         operation: "Valhalla, \(chosenMode == .foot ? "пешком" : "авто")",
                         error: error, usedCache: valhalla.tilesInstalled)
+                    if !via.isEmpty {
+                        navigationPath = []
+                        navigationKind = "Маршрут через остановки недоступен"
+                        routingError = error.localizedDescription
+                        return
+                    }
                     calculateLegacyRoute(from: current, to: destination, mode: chosenMode,
                                          valhallaError: error.localizedDescription)
                 }
             }
-        } else {
+        } else if via.isEmpty {
             calculateLegacyRoute(from: current, to: destination, mode: chosenMode)
+        } else {
+            navigationPath = []
+            navigationKind = "Для промежуточных точек установите Valhalla"
         }
     }
 
@@ -1245,6 +1261,7 @@ struct MainView: View {
     }
 
     private func stopNavigation() {
+        plannedStops = []
         plannedOrigin = nil
         azimuthMode = false
         legacyRouteTask?.cancel()
@@ -1530,7 +1547,7 @@ struct MainView: View {
                         travelMode = .car
                         if routeGuidance { model.stopRecordedRouteGuidance() }
                         routeGuidance = false
-                        planRoute(to: destination, title: routeTitle, markerID: navigationTargetID, origin: plannedOrigin)
+                        planRoute(to: destination, title: routeTitle, markerID: navigationTargetID, origin: plannedOrigin, via: plannedStops)
                     } label: {
                         Label("Авто", systemImage: "car.fill")
                             .frame(maxWidth: .infinity).padding(.vertical, 10)
@@ -1541,7 +1558,7 @@ struct MainView: View {
                         travelMode = .foot
                         if routeGuidance { model.stopRecordedRouteGuidance() }
                         routeGuidance = false
-                        planRoute(to: destination, title: routeTitle, markerID: navigationTargetID, origin: plannedOrigin)
+                        planRoute(to: destination, title: routeTitle, markerID: navigationTargetID, origin: plannedOrigin, via: plannedStops)
                     } label: {
                         Label("Пешком", systemImage: "figure.walk")
                             .frame(maxWidth: .infinity).padding(.vertical, 10)
@@ -1575,7 +1592,7 @@ struct MainView: View {
                     }
                     Button {
                         if plannedOrigin != nil {
-                            planRoute(to: destination, title: routeTitle, markerID: navigationTargetID)
+                            planRoute(to: destination, title: routeTitle, markerID: navigationTargetID, via: plannedStops)
                             return
                         }
                         routeGuidance = true
@@ -1756,6 +1773,13 @@ struct MainView: View {
                     addressOrigin = hit
                     searchText = ""
                 }.buttonStyle(.bordered)
+                Button("Через") {
+                    rememberAddresses([hit])
+                    if addressStops.count < 8 && !addressStops.contains(where: { $0.id == hit.id }) {
+                        addressStops.append(hit)
+                    }
+                }.buttonStyle(.bordered)
+                .disabled(addressStops.count >= 8 || addressStops.contains(where: { $0.id == hit.id }))
                 Button("Сюда") {
                     rememberAddresses([hit])
                     addressDestination = hit
@@ -1781,8 +1805,22 @@ struct MainView: View {
                     let old = addressOrigin
                     addressOrigin = addressDestination
                     addressDestination = old
+                    addressStops.reverse()
                 } label: { Image(systemName: "arrow.up.arrow.down") }
                 .disabled(addressOrigin == nil || addressDestination == nil)
+            }
+            ForEach(Array(addressStops.enumerated()), id: \.element.id) { index, stop in
+                HStack {
+                    Label(stop.address, systemImage: "\(index + 1).circle")
+                        .font(.caption)
+                    Spacer()
+                    Button { addressStops.removeAll { $0.id == stop.id } } label: {
+                        Image(systemName: "xmark.circle")
+                    }
+                }
+            }
+            if !addressStops.isEmpty {
+                Button("Очистить остановки") { addressStops = [] }.font(.caption)
             }
             Picker("Способ передвижения", selection: $travelMode) {
                 Text("Пешком").tag(OfflineRouteGraph.TravelMode.foot)
@@ -1797,13 +1835,13 @@ struct MainView: View {
                     mapFocus = origin.point
                     centerRequest += 1
                 }
-                planRoute(to: destination.point, title: destination.address, origin: addressOrigin?.point)
+                planRoute(to: destination.point, title: destination.address, origin: addressOrigin?.point, via: addressStops.map(\.point))
             } label: {
                 Label("Построить маршрут", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                     .frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent)
             .disabled(addressDestination == nil || addressOrigin?.id == addressDestination?.id)
-            Text("Найдите адрес и нажмите «Отсюда» или «Сюда».")
+            Text("Найдите адрес и выберите «Отсюда», «Через» или «Сюда».")
                 .font(.caption).foregroundStyle(HuntReference.muted)
         }.padding(12).background(HuntReference.card, in: RoundedRectangle(cornerRadius: 16))
     }

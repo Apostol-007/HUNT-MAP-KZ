@@ -108,17 +108,14 @@ actor ValhallaLocalEngine {
         }
     }
 
-    func route(from: GeoPoint, to: GeoPoint, mode: OfflineRouteGraph.TravelMode) throws -> ValhallaRouteResult {
+    func route(from: GeoPoint, to: GeoPoint, mode: OfflineRouteGraph.TravelMode, via: [GeoPoint] = []) throws -> ValhallaRouteResult {
         guard hasTiles() else { throw ValhallaRoutingError.missingTiles }
         if router == nil {
             let config = try ValhallaConfig(tileExtractTar: archive)
             router = try Valhalla(config)
         }
         let request: [String: Any] = [
-            "locations": [
-                ["lat": from.latitude, "lon": from.longitude],
-                ["lat": to.latitude, "lon": to.longitude]
-            ],
+            "locations": ([from] + via + [to]).map { ["lat": $0.latitude, "lon": $0.longitude] },
             "costing": mode == .foot ? "pedestrian" : "auto",
             "shape_format": "polyline6",
             "language": "ru-RU",
@@ -136,7 +133,7 @@ actor ValhallaLocalEngine {
         }
         var output: [GeoPoint] = []
         var maneuvers: [ValhallaManeuver] = []
-        for leg in legs {
+        for (legIndex, leg) in legs.enumerated() {
             guard let encoded = leg["shape"] as? String else {
                 throw ValhallaRoutingError.invalidResponse
             }
@@ -149,12 +146,13 @@ actor ValhallaLocalEngine {
                 for entry in entries {
                     guard let localIndex = entry["begin_shape_index"] as? Int else { continue }
                     let type = entry["type"] as? Int ?? 0
-                    let instruction = ValhallaManeuver.shortInstruction(type: type, exit: entry["roundabout_exit_count"] as? Int)
+                    let intermediate = (4...6).contains(type) && legIndex < legs.count - 1
+                    let instruction = intermediate ? "Промежуточная точка" : ValhallaManeuver.shortInstruction(type: type, exit: entry["roundabout_exit_count"] as? Int)
                     let position = offset + localIndex
                     if !instruction.isEmpty && (0..<output.count).contains(position) {
                         let end = offset + (entry["end_shape_index"] as? Int ?? localIndex)
                         let time = entry["time"] as? Double
-                        maneuvers.append(ValhallaManeuver(instruction: instruction, beginIndex: position, isDestination: (4...6).contains(type), endIndex: end, durationSeconds: time))
+                        maneuvers.append(ValhallaManeuver(instruction: instruction, beginIndex: position, isDestination: (4...6).contains(type) && !intermediate, endIndex: end, durationSeconds: time))
                     }
                 }
             }
@@ -312,7 +310,7 @@ enum ValhallaPolyline6 {
         }
     }
 
-    func route(from: GeoPoint, to: GeoPoint, mode: OfflineRouteGraph.TravelMode) async throws -> ValhallaRouteResult {
-        try await engine.route(from: from, to: to, mode: mode)
+    func route(from: GeoPoint, to: GeoPoint, mode: OfflineRouteGraph.TravelMode, via: [GeoPoint] = []) async throws -> ValhallaRouteResult {
+        try await engine.route(from: from, to: to, mode: mode, via: via)
     }
 }
