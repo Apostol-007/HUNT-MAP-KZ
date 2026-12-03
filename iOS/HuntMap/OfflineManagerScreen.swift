@@ -19,6 +19,8 @@ struct OfflineManagerScreen: View {
     @State private var importingSatellite = false
     @State private var importingDEM = false
     @State private var terrainStatus = "Не проверено"
+    @State private var integrityStatus = "Не проверено"
+    @State private var integrityTask: Task<Void, Never>?
     @State private var russianVoice = false
     @State private var gpsAllowed = false
     @AppStorage("hunt.network.strictOffline") private var strictNetworkOffline = false
@@ -100,6 +102,7 @@ struct OfflineManagerScreen: View {
                 }
             } else if case .failure(let error) = result { terrainStatus = error.localizedDescription }
         }
+        .onDisappear { integrityTask?.cancel() }
         .interactiveDismissDisabled(job != nil)
         .onAppear { catalogAddress = protomaps.catalogAddress; HuntPerformance.shared.markOfflineOpened() }
         .task {
@@ -132,7 +135,19 @@ struct OfflineManagerScreen: View {
             readinessRow("Адресная база", ready: addressReady)
             readinessRow("Valhalla", ready: valhalla.tilesInstalled)
             readinessRow("Границы угодий", ready: groundCount > 0)
-            Text("Наличие файлов не подтверждает покрытие маршрута. Проверьте район и построение маршрута без сети.").font(.caption)
+            if let point = currentPosition {
+                let covered = protomaps.installed.contains { item in
+                    let b = item.bounds
+                    return b.count == 4 && b[0] <= point.longitude && point.longitude <= b[2] && b[1] <= point.latitude && point.latitude <= b[3]
+                }
+                readinessRow("Текущая точка в bbox PMTiles", ready: covered)
+            }
+            Text("Наличие файлов и bbox не гарантируют покрытие тайлами. Проверьте район и маршрут без сети.").font(.caption)
+            Button(integrityTask == nil ? "Проверить SHA-256 карт" : "Отменить проверку") {
+                if let integrityTask { integrityTask.cancel() }
+                else { verifyInstalledMaps() }
+            }
+            Text(integrityStatus).font(.caption)
             if strictNetworkOffline { Text("Для загрузки пакетов выключите строгий режим.").font(.caption) }
         }.huntSurface()
     }
@@ -158,6 +173,27 @@ struct OfflineManagerScreen: View {
                     terrainStatus += " · высота SRTM: \(Int(elevation.rounded())) м"
                 } else { terrainStatus += " · текущая точка вне данных или NoData" }
             } catch { terrainStatus += " · " + error.localizedDescription }
+        }
+    }
+
+    private func verifyInstalledMaps() {
+        let entries = protomaps.installed.map { (protomaps.file($0), $0.sha256) }
+            + tiles.installed.map { (tiles.path(for: $0), $0.sha256) }
+        guard !entries.isEmpty else { integrityStatus = "Нет установленных карт"; return }
+        integrityTask = Task {
+            defer { integrityTask = nil }
+            var good = 0
+            var bad = 0
+            for (index, item) in entries.enumerated() {
+                if Task.isCancelled { integrityStatus = "Проверка отменена"; return }
+                integrityStatus = "Проверка \(index + 1)/\(entries.count)"
+                do {
+                    let digest = try await HuntBackgroundWork.digest(item.0)
+                    if digest.lowercased() == item.1.lowercased() { good += 1 } else { bad += 1 }
+                } catch is CancellationError { integrityStatus = "Проверка отменена"; return }
+                catch { bad += 1 }
+            }
+            integrityStatus = "SHA-256: совпало \(good), ошибок \(bad). Файлы не удалены."
         }
     }
 

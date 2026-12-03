@@ -6,3 +6,8 @@
 - Route intent recovery; offline request counters and legacy raster HTTP guard.
 - GPS power modes, timestamp ordering and vertical accuracy.
 - Readiness checks, source contracts and implementation report. Release acceptance pending.
+
+## 5.25.1 (134)
+- Local DEM route profile with bounded samples and explicit gaps.
+- Installed map SHA-256 verification and current position bbox check.
+- Update offline weather regression test.

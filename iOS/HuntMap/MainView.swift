@@ -21,6 +21,8 @@ struct MainView: View {
     @State private var measurementPoints: [GeoPoint] = []
     @State private var measurementMoveIndex: Int?
     @State private var profileTrack: Track?
+    @State private var showDEMProfile = false
+    @State private var demProfilePath: [GeoPoint] = []
     @State private var editingTrack: Track?
     @State private var measurementArchive = MeasurementArchive()
     @StateObject private var animals = WildlifeStore()
@@ -519,6 +521,7 @@ struct MainView: View {
         .sheet(item: $editingTrack) { track in
             TrackEditScreen(model: model, source: track).huntModal()
         }
+        .sheet(isPresented: $showDEMProfile) { TerrainProfileScreen(points: demProfilePath).huntModal() }
         .sheet(item: $profileTrack) { track in
             TrackProfileScreen(track: track, onMap: { point in
                 profileTrack = nil
@@ -1676,6 +1679,12 @@ struct MainView: View {
                         .font(.caption.monospacedDigit())
                 }
                 if !routeCumulative.isEmpty { routeETA(at: Date()) }
+                if !routeGuidance && navigationPath.count >= 2 {
+                    Button("Профиль рельефа DEM") {
+                        demProfilePath = navigationPath
+                        showDEMProfile = true
+                    }.font(.caption)
+                }
                 if routeGuidance {
                     Label("Ведение включено", systemImage: "location.north.line.fill")
                         .font(.caption.bold()).foregroundStyle(HuntReference.green)

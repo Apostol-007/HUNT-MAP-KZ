@@ -202,7 +202,7 @@ def test_user_can_plan_and_follow_without_manual_download_buttons():
 def test_wind_prefetches_on_launch_and_progressively_refines():
     ui = (IOS / "MainView.swift").read_text()
     wind = (IOS / "WeatherGridService.swift").read_text()
-    assert 'weatherGrid.load(hourOffset: 0)' in ui
+    assert 'weatherGrid.load(hourOffset: 0, allowNetwork: false)' in ui
     assert '.task(id: startupSync.presented)' in ui
     assert 'guard !startupSync.presented, !didPrefetchWeather' in ui
     assert 'if tab == .map && !startupSync.presented { mapScreen }' in ui

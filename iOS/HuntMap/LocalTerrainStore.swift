@@ -26,6 +26,29 @@ actor LocalTerrainStore {
     func tileCount() -> Int {
         ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { HGTGrid.origin(filename: $0.lastPathComponent) != nil }.count
     }
+    func profile(points: [GeoPoint]) throws -> TerrainProfile {
+        let stations = try TerrainProfile.stations(points: points)
+        var currentName: String?
+        var currentData: Data?
+        var samples: [TerrainProfile.Sample] = []
+        for station in stations {
+            try Task.checkCancellation()
+            guard let name = HGTGrid.filename(at: station.point),
+                  let origin = HGTGrid.origin(filename: name) else {
+                samples.append(.init(distance: station.distance, elevation: nil))
+                continue
+            }
+            if currentName != name {
+                currentName = name
+                let url = folder.appendingPathComponent(name)
+                currentData = FileManager.default.fileExists(atPath: url.path) ? try Data(contentsOf: url, options: .mappedIfSafe) : nil
+            }
+            let height = currentData.flatMap { HGTGrid.elevation(data: $0, origin: origin, point: station.point) }
+            samples.append(.init(distance: station.distance, elevation: height))
+        }
+        return TerrainProfile(samples: samples)
+    }
+
     func elevation(at point: GeoPoint) throws -> Double? {
         guard let name = HGTGrid.filename(at: point), let origin = HGTGrid.origin(filename: name) else { return nil }
         let url = folder.appendingPathComponent(name)
