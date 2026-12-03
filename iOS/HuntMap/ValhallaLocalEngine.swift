@@ -109,12 +109,16 @@ actor ValhallaLocalEngine {
     }
 
     func route(from: GeoPoint, to: GeoPoint, mode: OfflineRouteGraph.TravelMode, via: [GeoPoint] = []) throws -> ValhallaRouteResult {
+        try routes(from: from, to: to, mode: mode, via: via, alternatives: false)[0]
+    }
+
+    func routes(from: GeoPoint, to: GeoPoint, mode: OfflineRouteGraph.TravelMode, via: [GeoPoint] = [], alternatives: Bool = true) throws -> [ValhallaRouteResult] {
         guard hasTiles() else { throw ValhallaRoutingError.missingTiles }
         if router == nil {
             let config = try ValhallaConfig(tileExtractTar: archive)
             router = try Valhalla(config)
         }
-        let request: [String: Any] = [
+        var request: [String: Any] = [
             "locations": ([from] + via + [to]).map { ["lat": $0.latitude, "lon": $0.longitude] },
             "costing": mode == .foot ? "pedestrian" : "auto",
             "shape_format": "polyline6",
@@ -122,13 +126,29 @@ actor ValhallaLocalEngine {
             "directions_type": "instructions",
             "units": "kilometers"
         ]
+        if alternatives && via.isEmpty { request["alternates"] = 2 }
         let bytes = try JSONSerialization.data(withJSONObject: request)
         guard let payload = String(data: bytes, encoding: .utf8),
               let result = try router?.route(rawRequest: payload),
               let json = result.data(using: .utf8),
               let root = try JSONSerialization.jsonObject(with: json) as? [String: Any],
-              let trip = root["trip"] as? [String: Any],
-              let legs = trip["legs"] as? [[String: Any]] else {
+              let trip = root["trip"] as? [String: Any] else {
+            throw ValhallaRoutingError.invalidResponse
+        }
+        let primary = try decodeTrip(trip)
+        var results = [primary]
+        if alternatives && via.isEmpty {
+            for alternate in (root["alternates"] as? [[String: Any]] ?? []).prefix(2) {
+                guard let decoded = try? decodeTrip(alternate["trip"] as? [String: Any] ?? alternate),
+                      !results.contains(where: { $0.path == decoded.path }) else { continue }
+                results.append(decoded)
+            }
+        }
+        return results
+    }
+
+    private func decodeTrip(_ trip: [String: Any]) throws -> ValhallaRouteResult {
+        guard let legs = trip["legs"] as? [[String: Any]], !legs.isEmpty else {
             throw ValhallaRoutingError.invalidResponse
         }
         var output: [GeoPoint] = []
@@ -138,7 +158,8 @@ actor ValhallaLocalEngine {
                 throw ValhallaRoutingError.invalidResponse
             }
             let coordinates = try ValhallaPolyline6.decode(encoded)
-            let overlap = output.last == coordinates.first ? 1 : 0
+            guard coordinates.count >= 2 else { throw ValhallaRoutingError.invalidResponse }
+            let overlap = !output.isEmpty && output.last == coordinates.first ? 1 : 0
             let offset = output.count - overlap
             if overlap == 1 { output.append(contentsOf: coordinates.dropFirst()) }
             else { output.append(contentsOf: coordinates) }
@@ -308,6 +329,10 @@ enum ValhallaPolyline6 {
             status = "Valhalla: \(error.localizedDescription)"
             hostedDownloadStatus = status
         }
+    }
+
+    func routes(from: GeoPoint, to: GeoPoint, mode: OfflineRouteGraph.TravelMode, via: [GeoPoint] = []) async throws -> [ValhallaRouteResult] {
+        try await engine.routes(from: from, to: to, mode: mode, via: via)
     }
 
     func route(from: GeoPoint, to: GeoPoint, mode: OfflineRouteGraph.TravelMode, via: [GeoPoint] = []) async throws -> ValhallaRouteResult {

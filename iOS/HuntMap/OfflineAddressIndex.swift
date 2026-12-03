@@ -81,7 +81,10 @@ actor OfflineAddressIndex {
         return size + " · импортированная база"
     }
     private var downloading = false
-    func downloadFromHosting() async throws {
+    private var resumeFile: URL { folder.appendingPathComponent("address-download.resume") }
+    private var resumeHashFile: URL { folder.appendingPathComponent("address-download.sha256") }
+
+    func downloadFromHosting(progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         guard !downloading else { throw failure("Загрузка уже выполняется") }
         downloading = true
         defer { downloading = false }
@@ -115,7 +118,32 @@ actor OfflineAddressIndex {
         }
         var download = URLRequest(url: databaseURL)
         download.timeoutInterval = 120
-        let (temporary, reply) = try await URLSession.shared.download(for: download)
+        let resumeHash = try? String(contentsOf: resumeHashFile, encoding: .utf8)
+        let resumeData = resumeHash == catalog.sha256 ? try? Data(contentsOf: resumeFile) : nil
+        let observer = AddressDownloadProgress(expected: catalog.size_bytes, report: progress)
+        let session = URLSession(configuration: .default, delegate: observer, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let temporary: URL
+        let reply: URLResponse
+        do {
+            if let resumeData, !resumeData.isEmpty {
+                (temporary, reply) = try await session.download(resumeFrom: resumeData)
+            } else {
+                (temporary, reply) = try await session.download(for: download)
+            }
+        } catch {
+            if let partial = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data, !partial.isEmpty {
+                try? partial.write(to: resumeFile, options: .atomic)
+                try? catalog.sha256.write(to: resumeHashFile, atomically: true, encoding: .utf8)
+            } else {
+                try? FileManager.default.removeItem(at: resumeFile)
+                try? FileManager.default.removeItem(at: resumeHashFile)
+            }
+            throw error
+        }
+        try? FileManager.default.removeItem(at: resumeFile)
+        try? FileManager.default.removeItem(at: resumeHashFile)
+        progress(1)
         defer { try? FileManager.default.removeItem(at: temporary) }
         guard (reply as? HTTPURLResponse)?.statusCode == 200,
               reply.url?.scheme == "https", reply.url?.host == catalogURL.host,
@@ -223,4 +251,18 @@ actor OfflineAddressIndex {
         guard status == SQLITE_DONE else { throw failure("Ошибка чтения адресной базы") }
         return results
     }
+}
+
+private final class AddressDownloadProgress: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let expected: Int64
+    private let report: @Sendable (Double) -> Void
+    init(expected: Int64, report: @escaping @Sendable (Double) -> Void) {
+        self.expected = expected
+        self.report = report
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard expected > 0 else { return }
+        report(min(1, max(0, Double(totalBytesWritten) / Double(expected))))
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
 }

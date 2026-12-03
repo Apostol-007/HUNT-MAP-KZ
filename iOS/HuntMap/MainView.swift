@@ -67,6 +67,8 @@ struct MainView: View {
     @State private var addressDestination: AddressHit?
     @State private var addressStops: [AddressHit] = []
     @State private var plannedStops: [GeoPoint] = []
+    @State private var routeChoices: [ValhallaRouteResult] = []
+    @State private var selectedRouteChoice = 0
     @State private var plannedOrigin: GeoPoint?
     @State private var addressResults: [AddressHit] = []
     @State private var addressIndex = OfflineAddressIndex()
@@ -77,6 +79,7 @@ struct MainView: View {
     @State private var nearestAddressText = ""
     @State private var showNearestAddress = false
     @State private var addressIndexDownloading = false
+    @State private var addressDownloadFraction = 0.0
     @State private var addressRequest: UUID?
     @State private var addressLoading = false
     @State private var addressMessage = ""
@@ -1022,6 +1025,9 @@ struct MainView: View {
     private func planRoute(to destination: GeoPoint, title: String, markerID: UUID? = nil, origin: GeoPoint? = nil, via: [GeoPoint] = []) {
         plannedOrigin = origin
         plannedStops = via
+        routeChoices = []
+        selectedRouteChoice = 0
+        routeSegmentTimes = []
         azimuthMode = false
         legacyRouteTask?.cancel()
         routeRequestID = nil
@@ -1052,8 +1058,19 @@ struct MainView: View {
             navigationKind = "Valhalla · расчёт по локальным дорогам…"
             Task {
                 do {
-                    let result = try await valhalla.route(from: current, to: destination, mode: chosenMode, via: via)
-                    guard routeRequestID == requestID, routeDestination == destination else { return }
+                    let choices: [ValhallaRouteResult]
+                    if !routeGuidance && via.isEmpty {
+                        do {
+                            choices = try await valhalla.routes(from: current, to: destination, mode: chosenMode, via: via)
+                        } catch {
+                            choices = [try await valhalla.route(from: current, to: destination, mode: chosenMode, via: via)]
+                        }
+                    } else {
+                        choices = [try await valhalla.route(from: current, to: destination, mode: chosenMode, via: via)]
+                    }
+                    guard routeRequestID == requestID, routeDestination == destination,
+                          let result = choices.first else { return }
+                    routeChoices = choices
                     navigationPath = result.path
                     valhallaManeuvers = result.maneuvers
                     prepareRouteEstimate(path: result.path, duration: result.durationSeconds, maneuvers: result.maneuvers)
@@ -1261,6 +1278,8 @@ struct MainView: View {
     }
 
     private func stopNavigation() {
+        routeChoices = []
+        selectedRouteChoice = 0
         plannedStops = []
         plannedOrigin = nil
         azimuthMode = false
@@ -1515,6 +1534,34 @@ struct MainView: View {
         model.requestGPS()
     }
 
+    private var routeChoicePanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Варианты маршрута").font(.caption.bold())
+            ForEach(routeChoices.indices, id: \.self) { index in
+                let option = routeChoices[index]
+                let meters = zip(option.path, option.path.dropFirst()).reduce(0.0) { $0 + GeoMath.meters($1.0, $1.1) }
+                Button {
+                    guard !routeGuidance else { return }
+                    selectedRouteChoice = index
+                    navigationPath = option.path
+                    valhallaManeuvers = option.maneuvers
+                    announcedManeuver = -1
+                    announcedStage = 0
+                    prepareRouteEstimate(path: option.path, duration: option.durationSeconds, maneuvers: option.maneuvers)
+                    if let origin = plannedOrigin ?? model.coordinate { refreshNextTurn(at: origin) }
+                } label: {
+                    HStack {
+                        Image(systemName: selectedRouteChoice == index ? "checkmark.circle.fill" : "circle")
+                        Text("Маршрут \(index + 1)")
+                        Spacer()
+                        Text(String(format: "%.1f км", meters / 1000))
+                        if let seconds = option.durationSeconds { Text(travelTimeText(seconds)) }
+                    }.font(.caption)
+                }.buttonStyle(.bordered)
+            }
+        }
+    }
+
     private var navigationPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let destination = routeDestination {
@@ -1568,6 +1615,7 @@ struct MainView: View {
                 }.buttonStyle(.plain).font(.caption.bold())
                 Text(navigationKind).font(.caption)
                     .foregroundStyle(navigationPath.isEmpty ? Color.orange : Color.gray)
+                if !routeGuidance && routeChoices.count > 1 { routeChoicePanel }
                 if let current = plannedOrigin ?? model.coordinate {
                     let distance = GeoMath.meters(current, destination)
                     Text(String(format: "По прямой: %.0f м · Азимут %d°",
@@ -1853,11 +1901,16 @@ struct MainView: View {
             Button(addressIndexReady ? "Обновить базу Казахстана" : "Скачать базу Казахстана") {
                 guard !addressIndexDownloading else { return }
                 addressIndexDownloading = true
+                addressDownloadFraction = 0
                 addressIndexStatus = "Загрузка и проверка адресной базы…"
                 Task {
                     defer { addressIndexDownloading = false }
                     do {
-                        try await addressIndex.downloadFromHosting()
+                        try await addressIndex.downloadFromHosting { fraction in
+                            Task { @MainActor in
+                                addressDownloadFraction = fraction
+                            }
+                        }
                         addressIndexReady = true
                         addressIndexSummary = await addressIndex.installedSummary()
                         addressIndexStatus = "Адресная база актуальна"
@@ -1865,7 +1918,11 @@ struct MainView: View {
                 }
             }.buttonStyle(.borderedProminent)
             .disabled(addressIndexDownloading || !connectivity.connected)
-            if addressIndexDownloading { ProgressView() }
+            if addressIndexDownloading {
+                ProgressView(value: addressDownloadFraction)
+                Text(addressDownloadFraction >= 1 ? "Проверка SHA-256 и установка…" : "\(Int(addressDownloadFraction * 100))% загружено")
+                    .font(.caption.monospacedDigit())
+            }
             Button("Импорт базы адресов SQLite") { importingAddressIndex = true }
                 .disabled(addressIndexDownloading)
                 .font(.caption).buttonStyle(.bordered)
