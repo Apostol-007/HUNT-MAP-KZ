@@ -32,6 +32,7 @@ struct RemoteWildlifeRecord: Decodable, Identifiable {
     private func fetch(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.timeoutInterval = 30
+        try HuntNetworkPolicy.requireOnline()
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw UpdateError.server }
         guard data.count <= WildlifeValidator.maxBytes else { throw UpdateError.oversized }

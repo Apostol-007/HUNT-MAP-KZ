@@ -35,6 +35,7 @@ enum ProtomapsAssets {
                 continue
             }
             guard let url = URL(string: address) else { throw URLError(.badURL) }
+            try HuntNetworkPolicy.requireOnline()
             let (data, response) = try await URLSession.shared.data(from: url)
             guard (response as? HTTPURLResponse)?.statusCode == 200,
                   data.count > 100, data.count < 8_000_000 else {

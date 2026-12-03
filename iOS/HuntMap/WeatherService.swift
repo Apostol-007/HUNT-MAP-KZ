@@ -90,6 +90,7 @@ import CoreLocation
                 guard let target = url.url else { throw URLError(.badURL) }
                 var request = URLRequest(url: target)
                 request.timeoutInterval = 15
+                try HuntNetworkPolicy.requireOnline()
                 let (data, response) = try await URLSession.shared.data(for: request)
                 guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                 if http.statusCode != 200 {

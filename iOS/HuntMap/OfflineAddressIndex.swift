@@ -92,6 +92,7 @@ actor OfflineAddressIndex {
         var request = URLRequest(url: catalogURL)
         request.timeoutInterval = 30
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        try HuntNetworkPolicy.requireOnline()
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 65536 else {
             throw failure("Каталог адресов недоступен")
@@ -127,8 +128,10 @@ actor OfflineAddressIndex {
         let reply: URLResponse
         do {
             if let resumeData, !resumeData.isEmpty {
+                try HuntNetworkPolicy.requireOnline()
                 (temporary, reply) = try await session.download(resumeFrom: resumeData)
             } else {
+                try HuntNetworkPolicy.requireOnline()
                 (temporary, reply) = try await session.download(for: download)
             }
         } catch {

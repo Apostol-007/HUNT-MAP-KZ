@@ -223,6 +223,7 @@ struct ForecastGrid: Codable {
                     guard let endpoint = url.url else { throw URLError(.badURL) }
                     var request = URLRequest(url: endpoint)
                     request.timeoutInterval = 16
+                    try HuntNetworkPolicy.requireOnline()
                     var (data, response) = try await URLSession.shared.data(for: request)
                     if let http = response as? HTTPURLResponse, http.statusCode == 400 {
                         var fallback = url
@@ -230,6 +231,7 @@ struct ForecastGrid: Codable {
                         fallback.queryItems?.append(URLQueryItem(name: "forecast_days", value: "8"))
                         if let fallbackURL = fallback.url {
                             request.url = fallbackURL
+                            try HuntNetworkPolicy.requireOnline()
                             (data, response) = try await URLSession.shared.data(for: request)
                         }
                     }
@@ -279,6 +281,8 @@ struct ForecastGrid: Codable {
     }
 
     func load(hourOffset: Int, allowNetwork: Bool = true) {
+        let allowNetwork = allowNetwork && !HuntNetworkPolicy.offline
+        if !allowNetwork { stop() }
         guard (0...167).contains(hourOffset) else { return }
         chosenOffset = hourOffset
         let date = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 3600) * 3600)

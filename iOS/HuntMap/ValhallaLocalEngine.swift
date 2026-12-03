@@ -268,6 +268,7 @@ enum ValhallaPolyline6 {
             var request = URLRequest(url: catalogURL)
             request.cachePolicy = .reloadIgnoringLocalCacheData
             request.timeoutInterval = 25
+            try HuntNetworkPolicy.requireOnline()
             let (manifestData, reply) = try await URLSession.shared.data(for: request)
             guard (reply as? HTTPURLResponse)?.statusCode == 200,
                   manifestData.count < 100_000,
@@ -299,6 +300,7 @@ enum ValhallaPolyline6 {
             status = "Valhalla: загружаю навигационные тайлы…"
             var downloadRequest = URLRequest(url: remote)
             downloadRequest.timeoutInterval = 120
+            try HuntNetworkPolicy.requireOnline()
             let (temporary, response) = try await URLSession.shared.download(for: downloadRequest)
             guard (response as? HTTPURLResponse)?.statusCode == 200,
                   let size = (try FileManager.default.attributesOfItem(atPath: temporary.path)[.size] as? NSNumber)?.int64Value,
