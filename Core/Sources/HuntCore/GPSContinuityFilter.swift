@@ -4,8 +4,10 @@ import Foundation
 public struct GPSContinuityFilter {
     private var accepted: GPSFix?
     private var candidate: GPSFix?
+    public private(set) var reacquired = false
     public init() {}
     public mutating func accept(_ fix: GPSFix) -> Bool {
+        reacquired = false
         guard fix.position.valid, fix.accuracyMeters.isFinite,
               (0...100).contains(fix.accuracyMeters),
               fix.timestamp.timeIntervalSinceReferenceDate.isFinite else { return false }
@@ -13,6 +15,7 @@ public struct GPSContinuityFilter {
         let dt = fix.timestamp.timeIntervalSince(previous.timestamp)
         guard dt > 0 else { return false }
         if dt > 120 || plausible(from: previous, to: fix) {
+            reacquired = dt > 120
             accepted = fix
             candidate = nil
             return true
@@ -23,6 +26,7 @@ public struct GPSContinuityFilter {
            fix.timestamp.timeIntervalSince(pending.timestamp) <= 15,
            plausible(from: pending, to: fix),
            GeoMath.meters(pending.position, fix.position) <= pending.accuracyMeters + fix.accuracyMeters + 30 {
+            reacquired = true
             accepted = fix
             candidate = nil
             return true
