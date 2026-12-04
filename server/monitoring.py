@@ -96,6 +96,9 @@ def position(body: Position, authorization: str | None = Header(default=None)):
 @router.delete("/consent", status_code=204)
 def revoke(authorization: str | None = Header(default=None)):
     with db() as conn:
-        conn.execute("DELETE FROM devices WHERE token_hash=?", (digest(bearer(authorization)),))
+        token_hash = digest(bearer(authorization))
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='device_aliases'").fetchone():
+            conn.execute("DELETE FROM device_aliases WHERE device_id IN (SELECT id FROM devices WHERE token_hash=?)", (token_hash,))
+        conn.execute("DELETE FROM devices WHERE token_hash=?", (token_hash,))
     return Response(status_code=204)
 
