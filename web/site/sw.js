@@ -1,0 +1,15 @@
+"use strict";
+const SHELL="qaz-shell-v4",DATA="qaz-map-data-v1",MAX=3500;
+const assets=["/","/index.html","/style.css?v=4.0","/map.js?v=4.0","/field.js?v=3.2","/offline.js?v=4.0","/vendor/maplibre-gl.js","/vendor/maplibre-gl.css","/manifest.webmanifest","/icon.svg"];
+self.addEventListener("install",e=>e.waitUntil(caches.open(SHELL).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())));
+self.addEventListener("activate",e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith("qaz-shell-")&&k!==SHELL)await caches.delete(k);await self.clients.claim()})()));
+function allowed(u){return u.origin===self.location.origin&&(/^\/v1\/web\/(satellite\/|coverage$)|^\/v1\/catalog\/grounds$|^\/v1\/grounds\//.test(u.pathname))||u.protocol==="https:"&&u.hostname==="tiles.openfreemap.org"}
+let queue=Promise.resolve();
+function store(req,res){queue=queue.catch(()=>{}).then(async()=>{const c=await caches.open(DATA);await c.put(req,res);const keys=await c.keys();for(const k of keys.slice(0,Math.max(0,keys.length-MAX)))await c.delete(k)});return queue}
+self.addEventListener("fetch",e=>{
+ const req=e.request,u=new URL(req.url);if(req.method!=="GET")return;
+ if(req.mode==="navigate"&&u.origin===self.location.origin&&(u.pathname==="/"||u.pathname==="/index.html")){e.respondWith(fetch(req).catch(()=>caches.open(SHELL).then(c=>c.match("/index.html"))));return}
+ if(u.origin===self.location.origin&&assets.includes(u.pathname+u.search)){e.respondWith(caches.open(SHELL).then(async c=>(await c.match(req))||fetch(req)));return}
+ if(!allowed(u))return;
+ e.respondWith((async()=>{const c=await caches.open(DATA),hit=await c.match(req);if(hit)return hit;const res=await fetch(req);if(res.ok&&res.type!=="opaque"){try{await store(req,res.clone())}catch{}}return res})());
+});
