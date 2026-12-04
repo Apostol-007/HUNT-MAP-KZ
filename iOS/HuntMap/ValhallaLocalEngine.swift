@@ -150,6 +150,23 @@ actor ValhallaLocalEngine {
         return results
     }
 
+    /// Online fallback uses the same decoder as the local engine.
+    func decodeOnline(_ data: Data) throws -> [ValhallaRouteResult] {
+        guard data.count <= 4_000_000,
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let trip = root["trip"] as? [String: Any] else {
+            throw ValhallaRoutingError.invalidResponse
+        }
+        var results = [try decodeTrip(trip)]
+        for alternate in (root["alternates"] as? [[String: Any]] ?? []).prefix(2) {
+            if let decoded = try? decodeTrip(alternate["trip"] as? [String: Any] ?? alternate),
+               !results.contains(where: { $0.path == decoded.path }) {
+                results.append(decoded)
+            }
+        }
+        return results
+    }
+
     private func decodeTrip(_ trip: [String: Any]) throws -> ValhallaRouteResult {
         guard let legs = trip["legs"] as? [[String: Any]], !legs.isEmpty else {
             throw ValhallaRoutingError.invalidResponse
@@ -337,10 +354,42 @@ enum ValhallaPolyline6 {
     }
 
     func routes(from: GeoPoint, to: GeoPoint, mode: OfflineRouteGraph.TravelMode, via: [GeoPoint] = []) async throws -> [ValhallaRouteResult] {
-        try await engine.routes(from: from, to: to, mode: mode, via: via)
+        // Prefer local routing, even when a network is available.
+        do {
+            return try await engine.routes(from: from, to: to, mode: mode, via: via)
+        } catch {
+            try Task.checkCancellation()
+            // Preserve the specialised local dirt-road profile and strict offline policy.
+            guard !HuntNetworkPolicy.offline, mode != .offroad else { throw error }
+            guard (0...6).contains(via.count),
+                  ([from] + via + [to]).allSatisfy({ $0.valid }) else { throw error }
+            try HuntNetworkPolicy.requireOnline()
+            var components = URLComponents(string: "https://qaztrail.kz/v1/web/route")!
+            components.queryItems = [
+                URLQueryItem(name: "points", value: ([from] + via + [to]).map {
+                    "\($0.latitude),\($0.longitude)"
+                }.joined(separator: ";")),
+                URLQueryItem(name: "mode", value: mode.costing)
+            ]
+            guard let url = components.url else { throw ValhallaRoutingError.invalidResponse }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 20
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            let (data, reply) = try await HuntNetworkPolicy.data(for: request)
+            guard let response = reply as? HTTPURLResponse,
+                  response.url?.host == "qaztrail.kz", response.statusCode == 200 else {
+                throw ValhallaRoutingError.emptyRoute
+            }
+            let results = try await engine.decodeOnline(data)
+            try HuntNetworkPolicy.requireOnline()
+            status = "Valhalla: онлайн-маршрут QAZ TRAIL"
+            return results
+        }
     }
 
     func route(from: GeoPoint, to: GeoPoint, mode: OfflineRouteGraph.TravelMode, via: [GeoPoint] = []) async throws -> ValhallaRouteResult {
-        try await engine.route(from: from, to: to, mode: mode, via: via)
+        let results = try await routes(from: from, to: to, mode: mode, via: via)
+        guard let first = results.first else { throw ValhallaRoutingError.emptyRoute }
+        return first
     }
 }
