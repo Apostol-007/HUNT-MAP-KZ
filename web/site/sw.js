@@ -1,6 +1,6 @@
 "use strict";
-const SHELL="qaz-shell-v4.3",DATA="qaz-map-data-v1",MAX=3500;
-const assets=["/","/index.html","/style.css?v=4.3","/map.js?v=4.3","/field.js?v=3.2","/offline.js?v=4.0","/vendor/maplibre-gl.js","/vendor/maplibre-gl.css","/manifest.webmanifest","/icon.svg","/grounds-bundled.geojson","/route-ui.js?v=4.2","/navigation.js?v=4.3"];
+const SHELL="qaz-shell-v5.0",DATA="qaz-map-data-v1",MAX=3500;
+const assets=["/","/index.html","/style.css?v=5.0","/map.js?v=5.0","/field.js?v=3.2","/offline.js?v=4.0","/vendor/maplibre-gl.js","/vendor/maplibre-gl.css","/manifest.webmanifest","/icon.svg","/grounds-bundled.geojson","/route-ui.js?v=4.2","/navigation.js?v=4.3","/weather.js?v=5.0"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(SHELL).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith("qaz-shell-")&&k!==SHELL)await caches.delete(k);await self.clients.claim()})()));
 function allowed(u){return u.origin===self.location.origin&&(/^\/v1\/web\/(satellite\/|coverage$)|^\/v1\/catalog\/grounds$|^\/v1\/grounds\//.test(u.pathname))||u.protocol==="https:"&&u.hostname==="tiles.openfreemap.org"}
