@@ -20,3 +20,7 @@
 - Shared address importer and refreshed installed summary.
 - Validate observation GPS metadata and wait for save in UI test.
 - Capture screen without requesting an application snapshot.
+
+## 5.25.6 (139)
+- Prevent inconsistent satellite style selection and repeated style requests.
+- Update Valhalla integration contract and test all four travel profiles.

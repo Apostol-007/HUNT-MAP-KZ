@@ -143,7 +143,13 @@ def test_valhalla_local_cpp_route_engine_integration():
     assert "import Valhalla" in engine
     assert "ValhallaConfig(tileExtractTar: archive)" in engine
     assert "route(rawRequest: payload)" in engine
-    assert '"pedestrian" : "auto"' in engine
+    assert '"costing": mode.costing' in engine
+    assert 'if mode == .offroad' in engine
+    assert '"use_highways": 0.0' in engine
+    profiles = (ROOT / "Core/Sources/HuntCore/OfflineRouting.swift").read_text()
+    assert 'case .foot: return "pedestrian"' in profiles
+    assert 'case .car, .offroad: return "auto"' in profiles
+    assert 'case .bicycle: return "bicycle"' in profiles
     assert "ValhallaPolyline6.decode" in engine
     assert "calculateLegacyRoute" in ui
     assert "planRoute(to:" in ui

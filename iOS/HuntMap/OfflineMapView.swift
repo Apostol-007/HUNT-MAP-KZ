@@ -49,14 +49,25 @@ struct OfflineMapView: UIViewRepresentable {
     var onMarkerTap: (UUID) -> Void = { _ in }
     var onViewportChanged: ([Double]) -> Void = { _ in }
 
+    private var resolvedStyleURL: URL {
+        if online {
+            return mapStyle == MapBasemap.protomaps.rawValue ? (protomapsOnlineStyleURL ?? selectedStyle) : selectedStyle
+        }
+        if mapStyle == MapBasemap.satellite.rawValue { return OfflineMapStyle.url }
+        if mapStyle == MapBasemap.hybrid.rawValue && !tileFiles.isEmpty {
+            return protomapsHybridStyleURL ?? protomapsOfflineStyleURL ?? OfflineMapStyle.url
+        }
+        return protomapsOfflineStyleURL ?? OfflineMapStyle.url
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(selectedZone: $selectedZone) }
 
     func makeUIView(context: Context) -> UIView {
         let container = UIView(frame: .zero)
         container.clipsToBounds = true
-        let styleURL = online ? (mapStyle == MapBasemap.protomaps.rawValue ? (protomapsOnlineStyleURL ?? selectedStyle) : selectedStyle)
-                              : (mapStyle == MapBasemap.satellite.rawValue ? OfflineMapStyle.url : (mapStyle == MapBasemap.satellite.rawValue ? OfflineMapStyle.url : (mapStyle == MapBasemap.hybrid.rawValue && !tileFiles.isEmpty ? (protomapsHybridStyleURL ?? protomapsOfflineStyleURL ?? OfflineMapStyle.url) : (protomapsOfflineStyleURL ?? OfflineMapStyle.url))))
+        let styleURL = resolvedStyleURL
         let view = MLNMapView(frame: .zero, styleURL: styleURL)
+        context.coordinator.requestedStyleURL = styleURL
         view.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(view)
         NSLayoutConstraint.activate([
@@ -119,18 +130,8 @@ struct OfflineMapView: UIViewRepresentable {
 
     func updateUIView(_ container: UIView, context: Context) {
         guard let view = context.coordinator.map else { return }
-        let requestedOnline = online
-        let targetStyle = requestedOnline ? (mapStyle == MapBasemap.protomaps.rawValue ? (protomapsOnlineStyleURL ?? selectedStyle) : selectedStyle)
-                                          : (mapStyle == MapBasemap.hybrid.rawValue && !tileFiles.isEmpty ? (protomapsHybridStyleURL ?? protomapsOfflineStyleURL ?? OfflineMapStyle.url) : (protomapsOfflineStyleURL ?? OfflineMapStyle.url))
-        if view.styleURL != targetStyle {
-            view.styleURL = targetStyle
-        }
-        context.coordinator.zones = zones
-        context.coordinator.onMapTap = onMapTap
-        context.coordinator.measurementActive = measurementActive
-        context.coordinator.updateMeasurement(view, points: measurementPoints, closed: measurementClosed)
-        context.coordinator.onMarkerTap = onMarkerTap
-        context.coordinator.onViewportChanged = onViewportChanged
+        let targetStyle = resolvedStyleURL
+        // Update delegate state before a style change can trigger a callback.
         let needsRoadRefresh = context.coordinator.isOffline != !online ||
                                context.coordinator.routingGeneration != routingGeneration
         context.coordinator.isOffline = !online
@@ -140,6 +141,16 @@ struct OfflineMapView: UIViewRepresentable {
             context.coordinator.invalidateRasterLayout()
         }
         context.coordinator.routingGeneration = routingGeneration
+        if context.coordinator.requestedStyleURL != targetStyle {
+            context.coordinator.requestedStyleURL = targetStyle
+            view.styleURL = targetStyle
+        }
+        context.coordinator.zones = zones
+        context.coordinator.onMapTap = onMapTap
+        context.coordinator.measurementActive = measurementActive
+        context.coordinator.updateMeasurement(view, points: measurementPoints, closed: measurementClosed)
+        context.coordinator.onMarkerTap = onMarkerTap
+        context.coordinator.onViewportChanged = onViewportChanged
         if needsRoadRefresh {
             DispatchQueue.main.async { [weak coordinator = context.coordinator, weak view] in
                 if let coordinator, let view { coordinator.reportViewport(in: view) }
@@ -183,6 +194,7 @@ struct OfflineMapView: UIViewRepresentable {
             if let tilesReadyObserver { NotificationCenter.default.removeObserver(tilesReadyObserver) }
         }
         weak var map: MLNMapView?
+        var requestedStyleURL: URL?
         var windOverlay: WindParticlesOverlay?
         var fieldOverlay: WeatherFieldOverlay?
         var groundLabels: GroundLabelsOverlay?

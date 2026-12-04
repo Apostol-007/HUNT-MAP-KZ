@@ -106,3 +106,6 @@ SRC-01/PKG-02: attach SQLite importer to shared controls so both search and offl
 
 ## Additional NAV-01 implementation
 Valhalla bicycle profile and conservative local-road preference using auto costing with reduced highway/toll preference. This is not verified off-road accessibility or a true 4×4 terrain model. Legacy GeoJSON graph explicitly refuses both new profiles rather than silently routing as a car. New profile selector and ETA defaults. Real device tests and full specification acceptance remain outstanding.
+
+## 5.25.6 (139)
+MAP-01/02: share one style resolver for creation and updates, preserve raster-only satellite style, deduplicate style requests and update delegate flags before requesting a new style. This fixes a concrete style inconsistency; cause of XCTest connection loss is not proven. NAV-01: update outdated source contract to cover all four costing profiles, expand executable Core profile assertions. Previous 5.25.5: IPA/address success, Core tests passed but server contract failed, simulator 8/9 passed (map transition lost XCTest connection). New CI pending; no full module acceptance asserted.

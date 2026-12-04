@@ -3,6 +3,8 @@ import XCTest
 
 final class TravelProfileTests: XCTestCase {
     func testCosting() {
+        XCTAssertEqual(OfflineRouteGraph.TravelMode.foot.costing, "pedestrian")
+        XCTAssertEqual(OfflineRouteGraph.TravelMode.car.costing, "auto")
         XCTAssertEqual(OfflineRouteGraph.TravelMode.bicycle.costing, "bicycle")
         XCTAssertEqual(OfflineRouteGraph.TravelMode.offroad.costing, "auto")
     }
