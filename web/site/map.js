@@ -82,9 +82,12 @@ async function boot(){
  if(!window.maplibregl)throw Error("MapLibre не загружен");
  base=await get(STYLE,15000);
  if(base.version!==8||!Array.isArray(base.layers))throw Error("Некорректный стиль карты");
- map=new maplibregl.Map({container:"map",style:configureStyle(),center:[67,48],zoom:4.5,maxZoom:19,minZoom:2,maxPitch:0,attributionControl:true});
+ let camera={center:[67,48],zoom:4.5};try{const c=JSON.parse(localStorage.getItem("qaztrail.camera")||"null");if(c&&valid(c.center)&&Number.isFinite(c.zoom)){camera={center:c.center,zoom:Math.max(2,Math.min(19,c.zoom))};if(["standard","satellite","hybrid"].includes(c.mode))mode=c.mode}}catch{}
+ for(const id of ["standard","satellite","hybrid"])$(id).setAttribute("aria-pressed",String(id===mode));
+ map=new maplibregl.Map({container:"map",style:configureStyle(),...camera,maxZoom:19,minZoom:2,maxPitch:0,attributionControl:true});
  map.addControl(new maplibregl.NavigationControl({showCompass:true}),"top-right");map.addControl(new maplibregl.ScaleControl({unit:"metric"}),"bottom-left");
  map.on("style.load",()=>{paintOverlays();loaded=true;styleSwitch=false;message(mode==="standard"?"Карта готова":mode==="hybrid"?"Гибрид · дороги и названия":"Спутник · Z8–13")});
+ map.on("moveend",()=>{try{localStorage.setItem("qaztrail.camera",JSON.stringify({center:map.getCenter().toArray(),zoom:map.getZoom(),mode}))}catch{}});
  map.on("click",e=>{if(loaded&&tool)select([e.lngLat.lng,e.lngLat.lat])});
  map.on("error",e=>{if(!loaded)message("Ошибка загрузки карты: "+(e.error?.message||"проверьте соединение"))});
  }catch(e){message("Карта недоступна: "+e.message);$("mapStatus").style.pointerEvents="auto";const b=document.createElement("button");b.textContent="Повторить";b.onclick=()=>location.reload();$("mapStatus").append(" ",b)}
