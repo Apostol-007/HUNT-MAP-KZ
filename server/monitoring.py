@@ -7,7 +7,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from typing import Literal
-from fastapi import APIRouter, Header, HTTPException, Response
+from fastapi import APIRouter, Header, HTTPException, Response, Request
 from pydantic import BaseModel, Field, ConfigDict
 
 router = APIRouter(prefix="/v1/monitoring")
@@ -25,6 +25,7 @@ def db():
             label TEXT NOT NULL, consent_at REAL NOT NULL,
             lat REAL, lon REAL, accuracy REAL, measured_at REAL, received_at REAL
         )""")
+        conn.execute('CREATE TABLE IF NOT EXISTS enrollment_limits (client TEXT PRIMARY KEY, window INTEGER NOT NULL, count INTEGER NOT NULL)')
         yield conn
 
 def digest(token):
@@ -55,15 +56,23 @@ class Position(BaseModel):
     measured_at: float
 
 @router.post("/devices", status_code=201)
-def register(body: Enrollment, response: Response, authorization: str | None = Header(default=None)):
-    invitation = os.environ.get("QAZ_MONITOR_ENROLL_TOKEN", "")
-    if len(invitation) < 32:
-        raise HTTPException(503, "Enrollment not configured")
-    if not hmac.compare_digest(bearer(authorization).encode(), invitation.encode()):
-        raise HTTPException(403, "Access denied")
+def register(body: Enrollment, response: Response, request: Request):
+    # Public opt-in enrollment; device credentials grant no administrative rights.
+    # The trusted local reverse proxy overwrites X-Real-IP.
+    client = request.headers.get("x-real-ip", "") if request.client and request.client.host == "127.0.0.1" else (request.client.host if request.client else "unknown")
+    client = digest(client[:128])
+    window = int(time.time()) // 3600
     token = secrets.token_urlsafe(32)
     device_id = secrets.token_hex(16)
     with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM enrollment_limits WHERE window < ?", (window-1,))
+        row = conn.execute("SELECT count FROM enrollment_limits WHERE client=? AND window=?", (client,window)).fetchone()
+        if row and row[0] >= 10:
+            raise HTTPException(429,"Enrollment rate limit")
+        if conn.execute("SELECT COUNT(*) FROM devices").fetchone()[0] >= 10000:
+            raise HTTPException(503,"Enrollment capacity reached")
+        conn.execute("INSERT INTO enrollment_limits VALUES(?,?,1) ON CONFLICT(client) DO UPDATE SET count=CASE WHEN window=excluded.window THEN count+1 ELSE 1 END, window=excluded.window", (client,window))
         conn.execute("INSERT INTO devices(id,token_hash,label,consent_at) VALUES(?,?,?,?)",
                      (device_id,digest(token),body.label,time.time()))
     response.headers["Cache-Control"] = "no-store"
