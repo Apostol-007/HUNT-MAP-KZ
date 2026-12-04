@@ -17,19 +17,21 @@ on:
     paths:
       - 'iOS/**'
       - 'Core/**'
-      - 'scripts/**'
+      - 'scripts/verify_bundled_grounds.py'
+      - 'scripts/select_ios_simulator.py'
       - '.github/workflows/ios-unsigned-ipa.yml'
   push:
     branches: [main, ci/startup-stability-5.21.3]
     paths:
       - 'iOS/**'
       - 'Core/**'
-      - 'scripts/**'
+      - 'scripts/verify_bundled_grounds.py'
+      - 'scripts/select_ios_simulator.py'
       - 'tools/prepare_protomaps_grid.py'
       - '.github/workflows/ios-unsigned-ipa.yml'
 
 concurrency:
-  group: hunt-ios-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'full' }}
+  group: hunt-ios-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.mode || github.event_name }}
   cancel-in-progress: true
 
 permissions:
@@ -62,7 +64,7 @@ jobs:
     runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 60
     env:
-      BUILD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'fast' && 'fast' || 'release' }}
+      BUILD_MODE: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'fast')) && 'fast' || 'release' }}
     steps:
       - uses: actions/checkout@v4
       - name: Identify Xcode and SDK
@@ -77,13 +79,26 @@ jobs:
       - name: Generate Xcode project
         working-directory: iOS
         run: xcodegen generate --spec project.yml
+      - name: Fingerprint dependencies independently of app version
+        id: dependencies
+        run: |
+          set -euo pipefail
+          ruby -ryaml -rjson -e 'p=YAML.load_file("iOS/project.yml"); puts JSON.generate(p.fetch("packages", {}))' > "$RUNNER_TEMP/hunt-dependencies.json"
+          echo "id=$( { cat "$RUNNER_TEMP/hunt-dependencies.json"; cat Core/Package.swift; git ls-files '*Package.resolved' | while IFS= read -r f; do cat "$f"; done; } | shasum -a 256 | cut -c1-24)" >> "$GITHUB_OUTPUT"
       - name: Cache Swift package downloads
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/HuntPackages
-          key: hunt-spm-device-v2-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('iOS/project.yml', 'Core/Package.swift') }}
+          key: hunt-spm-device-v3-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-${{ steps.dependencies.outputs.id }}
           restore-keys: |
-            hunt-spm-device-v2-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-
+            hunt-spm-device-v3-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-
+      - name: Resolve Swift dependencies
+        working-directory: iOS
+        run: |
+          set -euo pipefail
+          START=$(date +%s)
+          trap 'echo "Dependencies: $(( $(date +%s) - START )) s" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          xcodebuild -resolvePackageDependencies -project HuntMapKZ.xcodeproj -scheme HuntMapKZ -clonedSourcePackagesDirPath "$RUNNER_TEMP/HuntPackages"
       # Cache intermediates only, never the app bundle or generated Info.plist.
       # Opt-in only: intermediates may contain build settings. Enable only if no sensitive values are injected.
       - name: Restore incremental Xcode intermediates
@@ -114,6 +129,7 @@ jobs:
             -scheme HuntMapKZ \
             -configuration Release \
             -showBuildTimingSummary \
+            -disableAutomaticPackageResolution \
             "${EXTRA[@]}" \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -169,6 +185,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+      - name: Record IPA size and checksum
+        run: |
+          IPA="$RUNNER_TEMP/unsigned-output/HUNT_MAP_KZ_unsigned.ipa"
+          echo "IPA bytes: $(stat -f%z "$IPA")" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-256: $(shasum -a 256 "$IPA" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload build log for diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -180,7 +201,7 @@ jobs:
 
   simulator:
     name: iOS simulator smoke tests
-    if: github.event_name != 'workflow_dispatch' || inputs.mode == 'full'
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
     runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
