@@ -33,7 +33,7 @@ install -m 644 "$src"/web/site/* /var/www/qaztrail/
 install -m 644 "$src"/web/admin/* /var/www/qaztrail-admin/
 install -m 644 "$src/web/site/style.css" /var/www/qaztrail-admin/
 echo '.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.cards article{margin:0}' >> /var/www/qaztrail-admin/style.css
-install -m 644 "$src/server/app.py" "$src/server/web_map.py" /opt/qaz-trail/app/server/
+install -m 644 "$src/server/app.py" "$src/server/web_map.py" "$src/server/admin_ops.py" /opt/qaz-trail/app/server/
 # Separate TLS vhosts using existing certificate; preserve original config as backup.
 install -m 644 "$src/deploy/qaztrail-web.nginx" "$conf"
 if ! nginx -t; then cp -a "$backup/nginx" "$conf"; cp -a "$backup/server/." /opt/qaz-trail/app/server/; exit 1; fi

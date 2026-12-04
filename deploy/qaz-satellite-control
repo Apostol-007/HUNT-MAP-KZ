@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+[[ $# == 1 ]]
+case "$1" in
+ start)
+   # A running transient job is preserved; do not interrupt it.
+   if /usr/bin/systemctl is-active --quiet qaz-satellite-builder.service; then exit 0; fi
+   /usr/bin/systemctl reset-failed qaz-satellite-builder.service 2>/dev/null || true
+   /usr/bin/systemctl start --no-block qaz-satellite-builder.service
+   ;;
+ stop) /usr/bin/systemctl stop --no-block qaz-satellite-builder.service ;;
+ journal) /usr/bin/journalctl -u qaz-satellite-builder.service -n 80 --no-pager -o short-iso ;;
+ *) exit 2 ;;
+esac

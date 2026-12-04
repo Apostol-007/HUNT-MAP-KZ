@@ -259,3 +259,6 @@ async def weather_grid(bbox: str = Query(..., min_length=7, max_length=100),
 
 from server.web_map import router as web_router
 app.include_router(web_router)
+
+from server.admin_ops import router as admin_router
+app.include_router(admin_router)

@@ -1,0 +1,19 @@
+[Unit]
+Description=QAZ TRAIL ESA satellite builder
+After=network-online.target
+[Service]
+Type=exec
+User=root
+WorkingDirectory=/opt/qaz-trail
+ExecStart=/usr/bin/python3 /opt/qaz-trail/build_satellite.py
+MemoryMax=1200M
+CPUQuota=70%
+Nice=10
+UMask=0022
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/qaz-trail
+[Install]
+WantedBy=multi-user.target
