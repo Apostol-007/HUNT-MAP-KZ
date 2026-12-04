@@ -9,10 +9,11 @@ point=read(key);grid=read(gridKey);
 const num=(v,d=0)=>Number.isFinite(v)?v.toFixed(d):"—";
 const dir=v=>Number.isFinite(v)?["С","СВ","В","ЮВ","Ю","ЮЗ","З","СЗ"][Math.round(((v%360+360)%360)/45)%8]+" "+Math.round(v)+"°":"—";
 const time=v=>new Date(v).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
-function timestamp(s){return Date.parse(s+"Z")}
+function timestamp(s){return typeof s==="string"?Date.parse(s.endsWith("Z")?s:s+"Z"):NaN}
+function clearPoint(){for(const id of ["wxLocation","wxTemp","wxFeels","wxWind","wxDir","wxGust","wxPressure","wxHumidity","wxRain","wxCloud","wxVis","wxDew","wxSun"])$(id).textContent="—";$("wxArrow").style.visibility="hidden";$("wxHours").replaceChildren()}
 function render(){
  const h=point?.data?.hourly;
- if(!h||!Array.isArray(h.time)||!h.time.length){$("wxStatus").textContent="Нет сохранённого прогноза";return}
+ if(!h||!Array.isArray(h.time)||!h.time.length||!valid(point.xy)){clearPoint();$("wxStatus").textContent="Нет сохранённого прогноза";return}
  const now=Date.now(),index=h.time.findIndex(t=>timestamp(t)+3600000>now),i=index<0?h.time.length-1:index;
  const v=k=>h[k]?.[i];$("wxLocation").textContent=point.xy[1].toFixed(3)+", "+point.xy[0].toFixed(3);
  $("wxStatus").textContent=(cached||!navigator.onLine?"КЕШ · ":"Прогноз · ")+"получен "+time(point.at)+" · час "+time(timestamp(h.time[i]))+(index<0?" · прогноз истёк":"");
@@ -27,21 +28,21 @@ function render(){
  const list=$("wxHours");list.replaceChildren();for(let j=i;j<Math.min(i+24,h.time.length);j++){const b=document.createElement("div"),t=document.createElement("small"),a=document.createElement("strong"),w=document.createElement("span");t.textContent=time(timestamp(h.time[j]));a.textContent=num(h.temperature_2m?.[j])+"°";w.textContent=dir(h.wind_direction_10m?.[j])+" · "+num(h.wind_speed_10m?.[j])+" км/ч";b.append(t,a,w);list.append(b)}
 }
 async function request(params){return get("https://api.open-meteo.com/v1/forecast?"+new URLSearchParams(params),18000)}
-async function update(xy){if(!valid(xy))return;const token=++seq;root.hidden=false;$("wxStatus").textContent="Загрузка прогноза…";if(!navigator.onLine){cached=true;if(point&&distance(point.xy,xy)<10000){render()}else $("wxStatus").textContent="Нет сохранённого прогноза для выбранной точки";return}
- try{const d=await request({latitude:xy[1].toFixed(5),longitude:xy[0].toFixed(5),hourly:fields,daily:"sunrise,sunset",timezone:"UTC",forecast_days:7,wind_speed_unit:"kmh"});if(token!==seq)return;if(!Array.isArray(d.hourly?.time)||!d.hourly.time.length)throw Error("Нет данных");point={xy,at:Date.now(),data:d};cached=false;write(key,point);render()}catch(e){if(token!==seq)return;cached=true;if(point&&distance(point.xy,xy)<10000){render();$("wxStatus").textContent+=" · обновление недоступно"}else $("wxStatus").textContent="Прогноз для этой точки недоступен"}
+async function update(xy){if(!valid(xy))return;const token=++seq;root.hidden=false;$("wxStatus").textContent="Загрузка прогноза…";if(!navigator.onLine){cached=true;if(point&&distance(point.xy,xy)<10000){render()}else {clearPoint();$("wxStatus").textContent="Нет сохранённого прогноза для выбранной точки"};return}
+ try{const d=await request({latitude:xy[1].toFixed(5),longitude:xy[0].toFixed(5),hourly:fields,daily:"sunrise,sunset",timezone:"UTC",forecast_days:7,wind_speed_unit:"kmh"});if(token!==seq)return;if(!Array.isArray(d.hourly?.time)||!d.hourly.time.length)throw Error("Нет данных");point={xy,at:Date.now(),data:d};cached=false;write(key,point);render()}catch(e){if(token!==seq)return;cached=true;if(point&&distance(point.xy,xy)<10000){render();$("wxStatus").textContent+=" · обновление недоступно"}else {clearPoint();$("wxStatus").textContent="Прогноз для этой точки недоступен"}}
 }
 function paint(){markers.forEach(m=>m.remove());markers=[];if(!map||layer==="none"||!grid)return;const k={wind:"wind_speed_10m",pressure:"pressure_msl",rain:"precipitation",temp:"temperature_2m"}[layer];for(const p of grid.points||[]){if(!valid(p.xy)||!Number.isFinite(p[k]))continue;const el=document.createElement("div");el.className="wx-map-marker";if(layer==="wind"&&Number.isFinite(p.wind_direction_10m)){const arrow=document.createElement("span");arrow.className="wx-map-arrow";arrow.textContent="↑";arrow.style.transform="rotate("+((p.wind_direction_10m+180-map.getBearing()+360)%360)+"deg)";el.append(arrow)}const txt=document.createElement("span");txt.textContent=num(p[k],layer==="rain"?1:0)+({wind:" км/ч",pressure:" гПа",rain:" мм",temp:"°"}[layer]);el.append(txt);markers.push(new maplibregl.Marker({element:el}).setLngLat(p.xy).addTo(map))}}
 async function loadGrid(){const token=++gseq;if(!map||layer==="none"){paint();return}const b=map.getBounds(),w=b.getWest(),e=b.getEast(),s=b.getSouth(),n=b.getNorth();if(e-w>3||n-s>3||w< -180||e>180||s< -85||n>85){grid=null;paint();$("wxGridStatus").textContent="Приблизьте карту (до 3° × 3°)";return}
  const bounds=[w,s,e,n],hour=Math.floor(Date.now()/3600000)*3600000;
  const usable=grid&&grid.bounds&&grid.bounds[0]<=w&&grid.bounds[1]<=s&&grid.bounds[2]>=e&&grid.bounds[3]>=n;
- if(!navigator.onLine){if(!usable)grid=null;paint();$("wxGridStatus").textContent=grid?"Кеш сетки · "+time(grid.hour):"Нет кеша этой области";return}
+ if(!navigator.onLine){if(!usable){grid=read(gridKey);if(!(grid&&grid.bounds&&grid.bounds[0]<=w&&grid.bounds[1]<=s&&grid.bounds[2]>=e&&grid.bounds[3]>=n))grid=null}paint();$("wxGridStatus").textContent=grid?"Кеш сетки · "+time(grid.hour):"Нет кеша этой области";return}
  $("wxGridStatus").textContent="Загрузка сетки…";const pts=[];for(let y=0;y<3;y++)for(let x=0;x<3;x++)pts.push([w+(e-w)*x/2,s+(n-s)*y/2]);
  try{const ks="wind_speed_10m,wind_direction_10m,pressure_msl,precipitation,temperature_2m",data=await request({latitude:pts.map(p=>p[1].toFixed(5)).join(","),longitude:pts.map(p=>p[0].toFixed(5)).join(","),hourly:ks,timezone:"UTC",forecast_days:1,wind_speed_unit:"kmh"});if(token!==gseq)return;if(!Array.isArray(data)||data.length!==pts.length)throw Error("Неполная сетка");const points=data.map((d,j)=>{const i=d.hourly?.time?.findIndex(t=>timestamp(t)===hour);if(i<0||i===undefined)throw Error("Нет нужного часа");const p={xy:pts[j]};for(const k of ks.split(","))p[k]=d.hourly[k]?.[i];return p});grid={bounds,hour,at:Date.now(),points};write(gridKey,grid);paint();$("wxGridStatus").textContent="Модельный прогноз · "+time(hour)+" · 9 точек, не радар"}catch(e){if(token!==gseq)return;if(!usable)grid=null;paint();$("wxGridStatus").textContent=grid?"Кеш сетки · "+time(grid.hour):"Сетка недоступна"}
 }
-$("quickWeather").onclick=()=>{panel(false);$("routePanel").hidden=true;root.hidden=!root.hidden;if(!root.hidden){cached=true;render();if(!point&&map)update(map.getCenter().toArray())}};
+$("quickWeather").onclick=()=>{panel(false);$("routePanel").hidden=true;root.hidden=!root.hidden;if(!root.hidden){cached=true;render();if(map&&(!point||!valid(point.xy)||distance(point.xy,map.getCenter().toArray())>10000))update(map.getCenter().toArray())}};
 $("wxClose").onclick=()=>{root.hidden=true;picking=false;root.classList.remove("picking")};
 $("wxCenter").onclick=()=>{if(map)update(map.getCenter().toArray())};
-$("wxGPS").onclick=()=>{const f=lastRouteFix;if(f&&Date.now()-f.at<30000&&f.accuracy<=100)update(f.xy);else $("wxStatus").textContent="Включите GPS и дождитесь свежей позиции"};
+$("wxGPS").onclick=()=>{const f=lastRouteFix;if(f&&Date.now()-f.at<30000&&Date.now()-f.at>=-5000&&Number.isFinite(f.accuracy)&&f.accuracy>=0&&f.accuracy<=100)update(f.xy);else $("wxStatus").textContent="Включите GPS и дождитесь свежей позиции"};
 $("wxPick").onclick=()=>{picking=true;root.classList.add("picking");$("wxStatus").textContent="Нажмите нужную точку карты"};
 $("wxLayer").onchange=()=>{layer=$("wxLayer").value;loadGrid()};
 $("wxGridRefresh").onclick=loadGrid;
