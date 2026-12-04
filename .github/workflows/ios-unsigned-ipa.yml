@@ -17,6 +17,7 @@ on:
     paths:
       - 'iOS/**'
       - 'Core/**'
+      - 'scripts/package-ios-ipa.sh'
       - 'scripts/verify_bundled_grounds.py'
       - 'scripts/select_ios_simulator.py'
       - '.github/workflows/ios-unsigned-ipa.yml'
@@ -25,6 +26,7 @@ on:
     paths:
       - 'iOS/**'
       - 'Core/**'
+      - 'scripts/package-ios-ipa.sh'
       - 'scripts/verify_bundled_grounds.py'
       - 'scripts/select_ios_simulator.py'
       - 'tools/prepare_protomaps_grid.py'
@@ -142,41 +144,7 @@ jobs:
             MAPTILER_API_KEY="$MAPTILER_API_KEY" \
             build 2>&1 | tee "$RUNNER_TEMP/ios-build.log"
       - name: Package and inspect IPA
-        run: |
-          set -euo pipefail
-          START=$(date +%s)
-          trap 'echo "Packaging: $(( $(date +%s) - START )) s" >> "$GITHUB_STEP_SUMMARY"' EXIT
-          PRODUCTS="$RUNNER_TEMP/HuntBuild/Build/Products/Release-iphoneos"
-          APP="$PRODUCTS/HuntMapKZ.app"
-          test -d "$APP" || { echo "Expected .app not found: $APP"; exit 1; }
-          test -f "$APP/Info.plist" || { echo "Info.plist missing"; exit 1; }
-          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
-          test -f "$APP/$EXECUTABLE" || { echo "App executable missing"; exit 1; }
-          test -f "$APP/HuntGrounds153.geojson" || { echo "Embedded grounds missing"; exit 1; }
-          python3 scripts/verify_bundled_grounds.py "$APP/HuntGrounds153.geojson"
-          # Prevent a green IPA build when the library UI exists but PDF assets are missing.
-          for document in wildlife-protection.pdf rules-civil-service-weapons.pdf approval-voucher-form-rules.pdf approval-hunting-rules.pdf; do
-            if ! find "$APP" -type f -name "$document" | grep -q .; then
-              echo "Required legal-library PDF not embedded: $document"
-              exit 1
-            fi
-          done
-          python3 - "$APP/Info.plist" <<'PY'
-          import plistlib, sys, pathlib, re
-          with open(sys.argv[1], "rb") as f:
-              info = plistlib.load(f)
-          icons = info.get("CFBundleIcons", {})
-          assert not icons.get("CFBundleAlternateIcons"), "Unexpected alternate icons"
-          assert icons.get("CFBundlePrimaryIcon")
-          assert info.get("CFBundleDisplayName") == "QAZ TRAIL"
-          print("PASS: QAZ TRAIL, single primary icon")
-          PY
-          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist"
-          OUT="$RUNNER_TEMP/unsigned-output"
-          mkdir -p "$OUT/Payload"
-          ditto "$APP" "$OUT/Payload/HuntMapKZ.app"
-          (cd "$OUT" && /usr/bin/zip -1 -qry HUNT_MAP_KZ_unsigned.ipa Payload)
-          /usr/bin/unzip -t "$OUT/HUNT_MAP_KZ_unsigned.ipa" | tail -1
+        run: bash scripts/package-ios-ipa.sh
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
