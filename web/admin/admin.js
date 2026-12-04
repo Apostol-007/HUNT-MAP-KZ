@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 let page="overview", snapshot=null, history=[], prior=null, busy=false, rows=[];
 let latestMetrics=null, metricFlight=false, overviewFlight=false, metricTimer, overviewTimer, lastSuccess=0, failures=0, cpuValue=null;
-const titles={overview:"Обзор инфраструктуры",server:"Инфраструктура",satellite:"Спутниковые карты",data:"Данные и навигация",logs:"Журнал генератора",inventory:"Файлы и релизы",grounds:"Охотугодья"};
+const titles={monitoring:"Мониторинг пользователей",overview:"Обзор инфраструктуры",server:"Инфраструктура",satellite:"Спутниковые карты",data:"Данные и навигация",logs:"Журнал генератора",inventory:"Файлы и релизы",grounds:"Охотугодья"};
 const fmt=n=>(Number(n)/1073741824).toFixed(2)+" ГиБ";
 const pct=(n,d)=>d>0?Math.max(0,Math.min(100,n/d*100)):0;
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
