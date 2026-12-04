@@ -2,6 +2,9 @@
 No arbitrary shell commands or user-provided filesystem paths.
 """
 import json
+import sqlite3
+from contextlib import closing
+from pydantic import BaseModel, Field
 import os
 import re
 import shutil
@@ -246,17 +249,49 @@ def satellite_action(action:Literal["start","stop"],request:Request):
     return JSONResponse({"accepted":True,"service":builder_state()})
 
 
+class MonitorAlias(BaseModel):
+    name: str = Field(max_length=80)
+
+def monitor_path():
+    return Path(os.environ.get("QAZ_MONITOR_DB", str(ROOT / "staging/admin-uploads/monitoring.sqlite")))
+
 @router.get("/monitoring/devices")
 def monitoring_devices(request: Request):
     private(request)
-    path = ROOT / "staging/admin-uploads/monitoring.sqlite"
+    path = monitor_path()
     if not path.is_file():
         return JSONResponse({"devices": [], "configured": False}, headers={"Cache-Control":"no-store"})
     now = time.time()
     with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=2)) as db:
         db.row_factory = sqlite3.Row
-        rows = db.execute("""SELECT id,label,lat,lon,accuracy,measured_at,received_at
-            FROM devices WHERE consent_at IS NOT NULL AND received_at >= ?
-            AND measured_at >= ? AND lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180
-            AND accuracy BETWEEN 0 AND 100 ORDER BY id LIMIT 5000""", (now-86400,now-86400)).fetchall()
-    return JSONResponse({"configured": True, "devices":[dict(row,status="online" if now-row["measured_at"]<=60 and now-row["received_at"]<=60 else "offline") for row in rows]},headers={"Cache-Control":"no-store"})
+        aliases = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='device_aliases'").fetchone()
+        extra = ", a.name AS alias" if aliases else ", NULL AS alias"
+        join = " LEFT JOIN device_aliases a ON a.device_id=d.id" if aliases else ""
+        rows = db.execute("SELECT d.id,d.label,d.lat,d.lon,d.accuracy,d.measured_at,d.received_at"+extra+
+            " FROM devices d"+join+" WHERE d.consent_at IS NOT NULL ORDER BY d.received_at DESC LIMIT 5000").fetchall()
+    devices=[]
+    for row in rows:
+        item=dict(row)
+        fresh=item["measured_at"] is not None and item["received_at"] is not None and now-86400 <= item["measured_at"] <= now+5 and now-86400 <= item["received_at"] <= now+5 and item["lat"] is not None and item["lon"] is not None and item["accuracy"] is not None and -90<=item["lat"]<=90 and -180<=item["lon"]<=180 and 0<=item["accuracy"]<=100
+        item["status"]="online" if fresh and now-item["measured_at"]<=60 and now-item["received_at"]<=60 else "offline" if fresh else "waiting"
+        if not fresh:
+            for key in ("lat","lon","accuracy","measured_at","received_at"): item[key]=None
+        devices.append(item)
+    return JSONResponse({"configured": True, "devices":devices},headers={"Cache-Control":"no-store"})
+
+@router.put("/monitoring/devices/{device_id}/alias")
+def monitoring_alias(device_id: str, body: MonitorAlias, request: Request):
+    private(request)
+    if request.headers.get("origin")!="https://admin.qaztrail.kz" or request.headers.get("x-qaz-action")!="monitoring":
+        raise HTTPException(403,"Invalid action origin")
+    if not re.fullmatch(r"[a-f0-9]{32}",device_id) or not monitor_path().is_file():
+        raise HTTPException(404,"Device not found")
+    with closing(sqlite3.connect(monitor_path(),timeout=5)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM devices WHERE id=? AND consent_at IS NOT NULL",(device_id,)).fetchone():
+            raise HTTPException(404,"Device not found")
+        db.execute("CREATE TABLE IF NOT EXISTS device_aliases(device_id TEXT PRIMARY KEY,name TEXT NOT NULL)")
+        name=body.name.strip()
+        if name: db.execute("INSERT INTO device_aliases VALUES(?,?) ON CONFLICT(device_id) DO UPDATE SET name=excluded.name",(device_id,name))
+        else: db.execute("DELETE FROM device_aliases WHERE device_id=?",(device_id,))
+    return {"alias":name or None}
