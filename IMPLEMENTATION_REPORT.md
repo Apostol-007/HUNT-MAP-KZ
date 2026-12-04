@@ -112,3 +112,6 @@ MAP-01/02: share one style resolver for creation and updates, preserve raster-on
 
 ## 5.25.7 (140)
 PKG-02: accept HTTP 206 only when resuming the same catalog hash; retain full size, HTTPS host and SHA-256 validation before atomic installation. DEM-01: profile from recorded-track preview for continuous tracks, explicit refusal for discontinuities; sample grades exclude NoData and zero distance, tested with fixture. No slope-based ETA, hillshade or contour claims. Prior 5.25.6 IPA/Core/server/address success; simulator cancelled. New CI pending.
+
+## 5.25.8 (141)
+DAT-02: separate read-only backup source validation from destructive restore restrictions; require loaded/readable field storage; validate archive round-trip before publishing share URL, keep encoding and file writes off main actor. Explicit UIKit activity sheet and accessible status/error; UI test reports actual failure and scrolls to reveal lazy form row. 5.25.7 CI IPA/Core/server/address succeeded; simulator 8/9, backup failed, map transition passed. New CI pending; cause of previous backup failure not proven, full acceptance outstanding.

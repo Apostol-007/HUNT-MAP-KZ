@@ -86,6 +86,8 @@ struct HuntSettingsScreen:View {
     @State private var pending:BackupContents?
     @State private var recoveryURL: URL?
     @State private var shareURL:URL?
+    @State private var backupFailure = false
+    @State private var sharingBackup = false
     @State private var status=""
     @State private var showReset=false
     @State private var busy=false
@@ -137,6 +139,9 @@ struct HuntSettingsScreen:View {
             }
             .navigationTitle("Настройки").navigationBarTitleDisplayMode(.inline)
             .onAppear { findRecoveryCopy() }
+            .sheet(isPresented: $sharingBackup) {
+                if let shareURL { BackupActivitySheet(url: shareURL) }
+            }
             .toolbar {ToolbarItem(placement:.topBarTrailing) {Button("Готово"){dismiss()}}}
             .fileImporter(isPresented:$importing,allowedContentTypes:[UTType(filenameExtension:"huntbackup") ?? .data],allowsMultipleSelection:false) { result in
                 do {
@@ -164,24 +169,33 @@ struct HuntSettingsScreen:View {
             Text("Файл .huntbackup содержит персональные координаты и фотографии. Не передавайте его посторонним. Карты не включаются.").font(.caption)
             Button("Создать резервную копию") {
                 guard !busy else { return }
-                busy=true;status="Подготовка резервной копии…"
+                busy=true;backupFailure=false;status="Подготовка резервной копии…"
                 Task {
                     defer { busy=false }
                     do {
-                        try model.validateBackupTarget();try observations.validateBackupTarget()
+                        try model.validateBackupSource();try observations.validateBackupTarget()
                         let content=snapshot()
                         let url=FileManager.default.temporaryDirectory.appendingPathComponent("HUNT-"+UUID().uuidString+".huntbackup")
                         try await HuntBackgroundWork.run {
-                            try HuntBackup.encode(content).write(to:url,options:[.atomic,.completeFileProtectionUnlessOpen])
+                            let bytes = try HuntBackup.encode(content)
+                            _ = try HuntBackup.decode(bytes)
+                            try bytes.write(to:url,options:[.atomic,.completeFileProtectionUnlessOpen])
                         }
                         shareURL=url;status="Копия подготовлена"
-                    } catch {status=error.localizedDescription}
+                    } catch {backupFailure=true;status=error.localizedDescription}
                 }
-            }.accessibilityIdentifier("backup_create").disabled(busy)
-            if let shareURL {ShareLink(item:shareURL){Label("Сохранить или передать копию",systemImage:"square.and.arrow.up")}.accessibilityIdentifier("backup_share")}
+            }.accessibilityIdentifier("backup_create").disabled(busy || !model.startupLoaded)
+            if shareURL != nil {
+                Button { sharingBackup = true } label: {
+                    Label("Сохранить или передать копию",systemImage:"square.and.arrow.up")
+                }.accessibilityIdentifier("backup_share")
+            }
             if let recoveryURL {ShareLink(item:recoveryURL) {Label("Последняя страховочная копия",systemImage:"clock.arrow.circlepath")}}
             Button("Восстановить из файла") {importing=true}.accessibilityIdentifier("backup_import").disabled(busy)
-            if !status.isEmpty {Text(status).font(.caption).foregroundStyle(HuntReference.muted)}
+            if !status.isEmpty {
+                Text(status).font(.caption).foregroundStyle(backupFailure ? Color.orange : HuntReference.muted)
+                    .accessibilityIdentifier(backupFailure ? "backup_error" : "backup_status")
+            }
         }
     }
     private func findRecoveryCopy() {
@@ -224,4 +238,12 @@ struct HuntSettingsScreen:View {
             status="Восстановление завершено. Страховочная копия доступна для сохранения."
         } catch {status="Ошибка восстановления: "+error.localizedDescription}
     }
+}
+
+private struct BackupActivitySheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

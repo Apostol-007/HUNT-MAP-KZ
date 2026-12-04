@@ -28,3 +28,7 @@
 ## 5.25.7 (140)
 - Allow validated resumed address database downloads.
 - Recorded-track DEM profiles and sampled grade calculation without bridging gaps.
+
+## 5.25.8 (141)
+- Separate backup source and restore validation; verify encoded archive before sharing.
+- Explicit share sheet and actionable backup error reporting.

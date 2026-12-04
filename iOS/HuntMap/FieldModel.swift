@@ -588,7 +588,15 @@ struct LocalData: Codable {
         LocalData(markers:markers,tracks:tracks,pendingTrack:currentTrack,zones:zones,
                   groundRevisions:groundRevisions,deletedGroundIDs:deletedGroundIDs)
     }
+    /// Creating a snapshot is read-only and is safe during navigation or recording.
+    /// Restoring is destructive and must retain the stricter session checks.
+    func validateBackupSource() throws {
+        guard startupLoaded, fieldStorageReadable else {
+            throw NSError(domain:"HuntBackup",code:2,userInfo:[NSLocalizedDescriptionKey:"Данные ещё загружаются или повреждены. Исходные файлы сохранены."])
+        }
+    }
     func validateBackupTarget() throws {
+        try validateBackupSource()
         if recording || currentTrack != nil || navigatingRecordedTrack || monitoredGroundID != nil {
             throw NSError(domain:"HuntBackup",code:1,userInfo:[NSLocalizedDescriptionKey:"Завершите запись, навигацию и контроль границ перед восстановлением"])
         }
