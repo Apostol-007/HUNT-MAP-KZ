@@ -1121,7 +1121,7 @@ struct MainView: View {
                     valhallaManeuvers = result.maneuvers
                     prepareRouteEstimate(path: result.path, duration: result.durationSeconds, maneuvers: result.maneuvers)
                     refreshNextTurn(at: plannedOrigin ?? model.coordinate ?? current)
-                    navigationKind = chosenMode == .foot ? "Valhalla · пешком" : "Valhalla · автомобиль"
+                    navigationKind = "Valhalla · " + chosenMode.title
                     routingError = nil
                 } catch {
                     guard routeRequestID == requestID, routeDestination == destination else { return }
@@ -1150,6 +1150,12 @@ struct MainView: View {
                                       mode: OfflineRouteGraph.TravelMode, valhallaError: String? = nil) {
         valhallaManeuvers = []
         nextTurnText = ""
+        guard mode == .foot || mode == .car else {
+            navigationPath = []
+            navigationKind = "Для этого профиля необходим локальный граф Valhalla"
+            routingError = valhallaError ?? navigationKind
+            return
+        }
         navigationKind = "Локальный граф · расчёт…"
         let requestID = routeRequestID
         let localURL = routingNetworkURL
@@ -1239,7 +1245,7 @@ struct MainView: View {
         if let duration = routeDurationSeconds {
             return duration * min(1, max(0, routeRemainingMeters / total))
         }
-        return routeRemainingMeters / (travelMode == .foot ? 4.5 : 40) * 3.6
+        return routeRemainingMeters / travelMode.estimatedKmh * 3.6
     }
 
     private func travelTimeText(_ seconds: Double) -> String {
@@ -1669,6 +1675,17 @@ struct MainView: View {
                                         in: RoundedRectangle(cornerRadius: 11))
                     }.accessibilityIdentifier("route_walk")
                 }.buttonStyle(.plain).font(.caption.bold())
+                Menu("Другие профили") {
+                    ForEach([OfflineRouteGraph.TravelMode.bicycle, .offroad], id: \.rawValue) { mode in
+                        Button(mode.title) {
+                            if routeGuidance { model.stopRecordedRouteGuidance() }
+                            routeGuidance = false
+                            travelMode = mode
+                            planRoute(to: destination, title: routeTitle, markerID: navigationTargetID, origin: plannedOrigin, via: plannedStops)
+                        }
+                    }
+                }
+                if travelMode == .offroad { Text("Предпочтение местным дорогам, не гарантия проходимости. Не съезжайте с разрешённых дорог.").font(.caption).foregroundStyle(.orange) }
                 Text(navigationKind).font(.caption)
                     .foregroundStyle(navigationPath.isEmpty ? Color.orange : Color.gray)
                 if !routeGuidance && routeChoices.count > 1 { routeChoicePanel }
@@ -1946,7 +1963,9 @@ struct MainView: View {
             Picker("Способ передвижения", selection: $travelMode) {
                 Text("Пешком").tag(OfflineRouteGraph.TravelMode.foot)
                 Text("Авто").tag(OfflineRouteGraph.TravelMode.car)
-            }.pickerStyle(.segmented)
+                Text("Велосипед").tag(OfflineRouteGraph.TravelMode.bicycle)
+                Text("Грунтовые дороги").tag(OfflineRouteGraph.TravelMode.offroad)
+            }.pickerStyle(.menu)
             Button {
                 guard let destination = addressDestination else { return }
                 if routeGuidance { model.stopRecordedRouteGuidance() }

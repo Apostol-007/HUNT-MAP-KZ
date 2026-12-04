@@ -120,12 +120,15 @@ actor ValhallaLocalEngine {
         }
         var request: [String: Any] = [
             "locations": ([from] + via + [to]).map { ["lat": $0.latitude, "lon": $0.longitude] },
-            "costing": mode == .foot ? "pedestrian" : "auto",
+            "costing": mode.costing,
             "shape_format": "polyline6",
             "language": "ru-RU",
             "directions_type": "instructions",
             "units": "kilometers"
         ]
+        if mode == .offroad {
+            request["costing_options"] = ["auto": ["use_highways": 0.0, "use_tolls": 0.0]]
+        }
         if alternatives && via.isEmpty { request["alternates"] = 2 }
         let bytes = try JSONSerialization.data(withJSONObject: request)
         guard let payload = String(data: bytes, encoding: .utf8),

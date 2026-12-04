@@ -103,3 +103,6 @@ SRC-01/OFF-03: automatic address suggestions are local only; explicit search may
 
 ## 5.25.4 (137)
 SRC-01/PKG-02: attach SQLite importer to shared controls so both search and offline manager can import; refresh summary after installation. HNT/DAT: sanitize invalid GPS metadata before creating observation. UI regression tests wait for actual save completion and use screen screenshot rather than app snapshot; app foreground assertions retained. CI on 5.25.3: IPA/Core/server/address success, simulator still running at inspection. New build not yet verified.
+
+## Additional NAV-01 implementation
+Valhalla bicycle profile and conservative local-road preference using auto costing with reduced highway/toll preference. This is not verified off-road accessibility or a true 4×4 terrain model. Legacy GeoJSON graph explicitly refuses both new profiles rather than silently routing as a car. New profile selector and ETA defaults. Real device tests and full specification acceptance remain outstanding.
