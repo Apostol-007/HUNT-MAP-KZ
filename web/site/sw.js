@@ -1,6 +1,6 @@
 "use strict";
-const SHELL="qaz-shell-v4",DATA="qaz-map-data-v1",MAX=3500;
-const assets=["/","/index.html","/style.css?v=4.0","/map.js?v=4.0","/field.js?v=3.2","/offline.js?v=4.0","/vendor/maplibre-gl.js","/vendor/maplibre-gl.css","/manifest.webmanifest","/icon.svg"];
+const SHELL="qaz-shell-v4.1",DATA="qaz-map-data-v1",MAX=3500;
+const assets=["/","/index.html","/style.css?v=4.1","/map.js?v=4.1","/field.js?v=3.2","/offline.js?v=4.0","/vendor/maplibre-gl.js","/vendor/maplibre-gl.css","/manifest.webmanifest","/icon.svg","/grounds-bundled.geojson"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(SHELL).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith("qaz-shell-")&&k!==SHELL)await caches.delete(k);await self.clients.claim()})()));
 function allowed(u){return u.origin===self.location.origin&&(/^\/v1\/web\/(satellite\/|coverage$)|^\/v1\/catalog\/grounds$|^\/v1\/grounds\//.test(u.pathname))||u.protocol==="https:"&&u.hostname==="tiles.openfreemap.org"}
@@ -11,5 +11,5 @@ self.addEventListener("fetch",e=>{
  if(req.mode==="navigate"&&u.origin===self.location.origin&&(u.pathname==="/"||u.pathname==="/index.html")){e.respondWith(fetch(req).catch(()=>caches.open(SHELL).then(c=>c.match("/index.html"))));return}
  if(u.origin===self.location.origin&&assets.includes(u.pathname+u.search)){e.respondWith(caches.open(SHELL).then(async c=>(await c.match(req))||fetch(req)));return}
  if(!allowed(u))return;
- e.respondWith((async()=>{const c=await caches.open(DATA),hit=await c.match(req);if(hit)return hit;const res=await fetch(req);if(res.ok&&res.type!=="opaque"){try{await store(req,res.clone())}catch{}}return res})());
+ e.respondWith((async()=>{const c=await caches.open(DATA),hit=await c.match(req);if(hit&&!/\/v1\/(catalog\/grounds|grounds\/)/.test(u.pathname))return hit;let res;try{res=await fetch(req)}catch(e){if(hit)return hit;throw e}if(!res.ok&&hit)return hit;if(res.ok&&res.type!=="opaque"){try{await store(req,res.clone())}catch{}}return res})());
 });
