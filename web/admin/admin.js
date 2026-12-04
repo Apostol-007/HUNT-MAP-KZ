@@ -1,14 +1,14 @@
 "use strict";
 const $=id=>document.getElementById(id);
 let page="overview", snapshot=null, history=[], prior=null, busy=false, rows=[];
-const titles={overview:"Обзор инфраструктуры",server:"Инфраструктура",satellite:"Спутниковые карты",data:"Данные и навигация",logs:"Журнал генератора"};
+const titles={overview:"Обзор инфраструктуры",server:"Инфраструктура",satellite:"Спутниковые карты",data:"Данные и навигация",logs:"Журнал генератора",inventory:"Файлы и релизы",grounds:"Охотугодья"};
 const fmt=n=>(Number(n)/1073741824).toFixed(2)+" ГиБ";
 const pct=(n,d)=>d>0?Math.max(0,Math.min(100,n/d*100)):0;
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
 function pill(s){return node("span",s,s==="active"?"pill ok":s==="failed"?"pill bad":"pill")}
 function notify(s){$("notice").hidden=false;$("notice").textContent=s}
 async function api(path,options={}){const r=await fetch("/ops/v2/"+path,{cache:"no-store",...options});if(!r.ok){let m="HTTP "+r.status;try{m=(await r.json()).detail||m}catch{}throw Error(m)}return r.json()}
-function go(next){if(!titles[next])return;page=next;for(const id of Object.keys(titles))$(id).hidden=id!==next;document.querySelectorAll("[data-page]").forEach(b=>b.setAttribute("aria-current",b.dataset.page===next?"page":"false"));$("title").textContent=titles[next];$("crumb").textContent=titles[next];document.querySelector(".sidebar").classList.remove("open");if(next==="satellite")loadPackages();if(next==="logs")loadLog();if(next==="overview")chart()}
+function go(next){if(!titles[next])return;page=next;for(const id of Object.keys(titles))$(id).hidden=id!==next;document.querySelectorAll("[data-page]").forEach(b=>b.setAttribute("aria-current",b.dataset.page===next?"page":"false"));$("title").textContent=titles[next];$("crumb").textContent=titles[next];document.querySelector(".sidebar").classList.remove("open");if(next==="satellite")loadPackages();if(next==="logs")loadLog();if(next==="inventory")loadInventory();if(next==="grounds")loadGrounds();if(next==="overview")chart()}
 document.querySelectorAll("[data-page],[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.page||b.dataset.go));
 $("menu").onclick=()=>document.querySelector(".sidebar").classList.toggle("open");
 $("theme").onclick=()=>{document.documentElement.classList.toggle("light");try{localStorage.setItem("qaz-admin-theme",document.documentElement.classList.contains("light")?"light":"dark")}catch{}chart()};
@@ -30,3 +30,10 @@ async function loadLog(){try{$("log").textContent=(await api("journal")).lines.j
 $("reloadLog").onclick=loadLog;
 async function action(a){if(busy||!confirm(a==="start"?"Запустить или продолжить генерацию?":"Остановить генератор? Готовые карты сохранятся."))return;busy=true;$("start").disabled=$("stop").disabled=true;try{await api("satellite/"+a,{method:"POST",headers:{"X-Qaz-Action":"satellite"}});notify("Команда принята. Проверяйте состояние службы.")}catch(e){notify(e.message)}finally{busy=false;await refresh()}}
 $("start").onclick=()=>action("start");$("stop").onclick=()=>action("stop");$("refresh").onclick=()=>{refresh();if(page==="satellite")loadPackages();if(page==="logs")loadLog()};refresh();setInterval(()=>{refresh();if(!document.hidden&&page==="satellite")loadPackages()},10000);
+
+async function loadInventory(){try{const d=await api("inventory");$("inventoryRows").replaceChildren();for(const x of d.items){const tr=node("tr"),td=node("td");let url=null;if(x.kind==="release")url="https://download.qaztrail.kz/"+encodeURIComponent(x.name);else if(x.id==="addresses")url="https://maps.qaztrail.kz/addresses-v2/"+encodeURIComponent(x.name);else if(x.id==="valhalla")url="https://maps.qaztrail.kz/valhalla/"+encodeURIComponent(x.name);if(url){const link=node("a","Скачать");link.href=url;td.append(link)}tr.append(node("td",x.name),node("td",x.kind==="release"?"IPA":"Данные"),node("td",(x.bytes/1048576).toFixed(2)+" МиБ"),node("td",new Date(x.modified*1000).toLocaleString("ru-RU")),td);$("inventoryRows").append(tr)}$("inventoryState").textContent=d.items.length?"Файлов: "+d.items.length:"Опубликованных файлов нет"}catch(e){$("inventoryState").textContent=e.message}}
+$("reloadInventory").onclick=loadInventory;
+async function loadGrounds(){const target=$("groundRows");try{const d=await api("grounds");target.replaceChildren();for(const x of d.items)kv(target,x.id,x.name);if(!d.items.length)target.textContent="Нет опубликованных границ"}catch(e){target.textContent=e.message}}
+async function check(id,path,format){const b=$(id);b.disabled=true;$("checks").textContent="Проверка…";try{$("checks").textContent=format(await api(path))}catch(e){$("checks").textContent="Ошибка: "+e.message}finally{b.disabled=false}}
+$("routeCheck").onclick=()=>check("routeCheck","route-check",d=>"Тест Алматы: "+d.length_km+" км · "+Math.round(d.seconds)+" с");
+$("addressCheck").onclick=()=>check("addressCheck","address-check",d=>"Запрос «"+d.query+"»: "+d.matches+" результатов · "+d.sample.join(", "));

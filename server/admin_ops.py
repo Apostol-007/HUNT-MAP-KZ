@@ -111,3 +111,50 @@ def satellite_action(action:Literal["start","stop"],request:Request):
     code,_=broker(action)
     if code: raise HTTPException(503,"Action failed; inspect service state")
     return JSONResponse({"accepted":True,"service":unit_state(UNIT)})
+
+# Read-only inventory and bounded verification: never accept arbitrary paths.
+DATASETS = {"addresses": "maps/addresses-v2/kazakhstan_addresses.sqlite",
+            "valhalla": "maps/valhalla/valhalla_tiles.tar"}
+def inventory():
+    items=[]
+    for key,relative in DATASETS.items():
+        p=ROOT/relative
+        if p.is_file():
+            items.append({"id":key,"name":p.name,"bytes":p.stat().st_size,
+                          "modified":p.stat().st_mtime,"kind":"dataset"})
+    for p in sorted((ROOT/"releases").glob("*.ipa")):
+        if p.is_file() and not p.is_symlink() and re.fullmatch(r"[A-Za-z0-9_.-]{1,120}\.ipa",p.name):
+            items.append({"id":p.name,"name":p.name,"bytes":p.stat().st_size,
+                          "modified":p.stat().st_mtime,"kind":"release"})
+    return items[:1000]
+
+@router.get("/inventory")
+def inventory_endpoint(request:Request):
+    private(request)
+    return {"items":inventory()}
+
+@router.get("/route-check")
+def route_check(request:Request):
+    private(request)
+    # Fixed smoke-test coordinates in Almaty; no external service.
+    from server.web_map import route
+    result=route(points="43.2383,76.9456;43.2565,76.9285",mode="auto")
+    summary=result["trip"]["summary"]
+    return {"length_km":summary["length"],"seconds":summary["time"]}
+
+@router.get("/address-check")
+def address_check(request:Request):
+    private(request)
+    from server.web_map import search
+    rows=search(q="Алматы")
+    return {"matches":len(rows),"query":"Алматы","sample":[r["name"] for r in rows[:5]]}
+
+@router.get("/grounds")
+def ground_inventory(request:Request):
+    private(request)
+    path=ROOT/"boundaries/catalog.json"
+    if not path.is_file(): return {"items":[]}
+    if path.stat().st_size>2_000_000: raise HTTPException(503,"Catalog too large")
+    records=json.loads(path.read_text())
+    if not isinstance(records,list): raise HTTPException(503,"Invalid grounds catalog")
+    return {"items":[{"id":str(x.get("ground_id","")),"name":str(x.get("name",""))} for x in records[:1000] if isinstance(x,dict)]}
