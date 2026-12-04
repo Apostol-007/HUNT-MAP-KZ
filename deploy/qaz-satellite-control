@@ -1,14 +1,31 @@
 #!/bin/bash
 set -euo pipefail
 [[ $# == 1 ]]
+legacy=qaz-satellite-builder.service
+worker=qaz-satellite-worker.service
+running() {
+ local state
+ if [[ "$1" == "$legacy" && ! -e /run/systemd/transient/$legacy && ! -e /etc/systemd/system/$legacy ]]; then return 1; fi
+ state=$(/usr/bin/systemctl show "$1" -p ActiveState --value 2>/dev/null || true)
+ case "$state" in active|activating|deactivating|reloading) return 0;; *) return 1;; esac
+}
 case "$1" in
- start)
-   # A running transient job is preserved; do not interrupt it.
-   if /usr/bin/systemctl is-active --quiet qaz-satellite-builder.service; then exit 0; fi
-   /usr/bin/systemctl reset-failed qaz-satellite-builder.service 2>/dev/null || true
-   /usr/bin/systemctl start --no-block qaz-satellite-builder.service
+ guard)
+   if running "$legacy" || running qaz-valhalla.service; then
+     echo "Legacy generator or routing is active; refusing concurrent execution" >&2
+     exit 1
+   fi
    ;;
- stop) /usr/bin/systemctl stop --no-block qaz-satellite-builder.service ;;
- journal) /usr/bin/journalctl -u qaz-satellite-builder.service -n 80 --no-pager -o short-iso ;;
+ start)
+   if running "$legacy" || running "$worker"; then exit 0; fi
+   if running qaz-valhalla.service; then echo "Stop routing first" >&2; exit 1; fi
+   /usr/bin/systemctl reset-failed "$worker" 2>/dev/null || true
+   /usr/bin/systemctl start --no-block "$worker"
+   ;;
+ stop)
+   if running "$legacy"; then /usr/bin/systemctl stop --no-block "$legacy"; fi
+   if running "$worker"; then /usr/bin/systemctl stop --no-block "$worker"; fi
+   ;;
+ journal) /usr/bin/journalctl -u "$legacy" -u "$worker" -n 80 --no-pager -o short-iso ;;
  *) exit 2 ;;
 esac

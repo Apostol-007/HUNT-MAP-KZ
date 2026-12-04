@@ -2,10 +2,11 @@
 Description=QAZ TRAIL local Valhalla routing
 After=docker.service network.target
 Requires=docker.service
-Conflicts=qaz-satellite-builder.service
+
 [Service]
 Type=simple
 EnvironmentFile=/etc/qaz-valhalla/image.env
+ExecStartPre=/usr/local/sbin/qaz-routing-guard
 ExecStart=/usr/bin/docker run --rm --name qaz-valhalla --memory 700m --memory-swap 950m --cpus 0.65 --pids-limit 96 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=32m --user 65534:65534 -p 127.0.0.1:8002:8002 -v /etc/qaz-valhalla/valhalla.json:/config.json:ro -v /srv/qaz-trail/maps/valhalla/valhalla_tiles.tar:/data/valhalla_tiles.tar:ro --entrypoint valhalla_service ${QAZ_VALHALLA_IMAGE} /config.json 1
 ExecStop=/usr/bin/docker stop -t 10 qaz-valhalla
 Restart=on-failure

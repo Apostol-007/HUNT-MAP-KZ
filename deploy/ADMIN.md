@@ -11,3 +11,6 @@ IPA-only resumable upload, 4 MiB chunks, maximum 2 GiB, 8 active sessions, 10 Gi
 
 ## 5.1 satellite operations
 Interactive Leaflet coverage map, published package selection, bounded SHA-256/SQLite/tile-count verification, next-run bbox and limit configuration. Current generator is not stopped by saving a plan or updating the console. Persistent builder reads validated plan on next launch. Target region is a rectangle, not national border. No deletion or replacement of published maps. Map background uses online OSM tiles.
+
+## 5.1.1 transient migration
+Permanent generator now has a distinct name qaz-satellite-worker.service. Legacy transient jobs are preserved and shown only while their fragment exists. Both journals remain visible. Never remove /run/systemd/transient files. Update removes only the recognized old persistent unit and reloads systemd, without restarting a running generator. Routing guard refuses concurrent start instead of stopping the other service automatically.

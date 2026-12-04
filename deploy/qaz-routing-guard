@@ -1,0 +1,7 @@
+#!/bin/bash
+set -euo pipefail
+for unit in qaz-satellite-builder.service qaz-satellite-worker.service; do
+ if [[ "$unit" == qaz-satellite-builder.service && ! -e /run/systemd/transient/qaz-satellite-builder.service && ! -e /etc/systemd/system/qaz-satellite-builder.service ]]; then continue; fi
+ state=$(systemctl show "$unit" -p ActiveState --value)
+ case "$state" in active|activating|deactivating|reloading) echo "Stop satellite generation before routing" >&2; exit 1;; esac
+done

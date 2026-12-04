@@ -7,7 +7,8 @@ test -s "$archive"
 echo '301a0d83cb6f1a461287bb54a1d285c31307f42dbe8c76ad337e6d70fc8ae737  '"$archive" | sha256sum -c -
 if systemctl is-active --quiet qaz-valhalla; then echo "Already running; refusing replacement"; exit 1; fi
 if ss -H -ltn 'sport = :8002' | grep -q .; then echo "Port 8002 in use"; exit 1; fi
-if systemctl is-active --quiet qaz-satellite-builder; then echo "Stop the satellite builder explicitly in ADMIN before installing routing on this 2 GiB host."; exit 1; fi
+install -o root -g root -m 0755 "$src/deploy/qaz-routing-guard" /usr/local/sbin/qaz-routing-guard
+/usr/local/sbin/qaz-routing-guard
 avail=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
 (( avail >= 900000 )) || { echo "Insufficient available RAM"; exit 1; }
 command -v docker >/dev/null || { echo "Docker required. Install docker.io explicitly (review host firewall/network changes first)."; exit 1; }

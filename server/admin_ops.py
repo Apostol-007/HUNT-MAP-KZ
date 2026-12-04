@@ -15,7 +15,8 @@ from fastapi.responses import JSONResponse
 
 router = APIRouter(prefix="/ops/v2")
 ROOT = Path(os.environ.get("QAZ_DATA_ROOT", "/srv/qaz-trail"))
-UNIT = "qaz-satellite-builder.service"
+UNIT = "qaz-satellite-worker.service"
+LEGACY_UNIT = "qaz-satellite-builder.service"
 SERVICES = ("qaz-trail.service", "nginx.service", UNIT, "qaz-valhalla.service", "certbot.timer")
 
 def private(request: Request, mutation=False):
@@ -37,6 +38,15 @@ def unit_state(unit):
     if code: return {"name":unit,"state":"unknown","substate":"","result":""}
     fields = dict(line.split("=",1) for line in out.splitlines() if "=" in line)
     return {"name":unit,"state":fields.get("ActiveState","unknown"),"substate":fields.get("SubState",""),"result":fields.get("Result",""),"loaded":fields.get("LoadState","")}
+
+def builder_state():
+    worker=unit_state(UNIT)
+    # Avoid querying a stale transient unit after systemd has removed its fragment.
+    if Path("/run/systemd/transient/qaz-satellite-builder.service").exists():
+        legacy=unit_state(LEGACY_UNIT)
+        if legacy["state"] in ("active","activating","deactivating","reloading"):
+            return {**legacy,"name":UNIT,"actual_unit":LEGACY_UNIT}
+    return {**worker,"actual_unit":UNIT}
 
 def broker(action):
     try:
@@ -94,7 +104,7 @@ def metrics(request: Request):
 def overview(request: Request):
     private(request)
     rows=catalog()
-    return {**read_metrics(),"services":[unit_state(s) for s in SERVICES],
+    return {**read_metrics(),"services":[builder_state() if s==UNIT else unit_state(s) for s in SERVICES],
             "satellite":{"count":len(rows),"bytes":sum(int(r.get("size_bytes",0)) for r in rows),"target":671,"target_note":"Прямоугольник исходной задачи ESA, не граница Казахстана"},
             "address":file_status("maps/addresses-v2/kazakhstan_addresses.sqlite"),
             "valhalla":file_status("maps/valhalla/valhalla_tiles.tar"),
@@ -118,7 +128,7 @@ def satellite_action(action:Literal["start","stop"],request:Request):
     # One exact, root-owned helper with a fixed unit and fixed arguments.
     code,_=broker(action)
     if code: raise HTTPException(503,"Action failed; inspect service state")
-    return JSONResponse({"accepted":True,"service":unit_state(UNIT)})
+    return JSONResponse({"accepted":True,"service":builder_state()})
 
 # Read-only inventory and bounded verification: never accept arbitrary paths.
 DATASETS = {"addresses": "maps/addresses-v2/kazakhstan_addresses.sqlite",

@@ -20,7 +20,13 @@ for f in leaflet.js leaflet.css; do
  if [[ -s /var/www/qaztrail/vendor/$f ]]; then install -m 0644 /var/www/qaztrail/vendor/$f /var/www/qaztrail-admin/vendor/$f; else curl -fsSL --retry 3 "https://unpkg.com/leaflet@1.9.4/dist/$f" -o /var/www/qaztrail-admin/vendor/$f; fi
 done
 install -o root -g root -m 0755 "$src/deploy/qaz-satellite-control" /usr/local/sbin/qaz-satellite-control
-install -m 0644 "$src/deploy/qaz-satellite-builder.service" /etc/systemd/system/qaz-satellite-builder.service
+install -m 0644 "$src/deploy/qaz-satellite-worker.service" /etc/systemd/system/qaz-satellite-worker.service
+# Remove only our obsolete persistent unit; never touch /run/systemd/transient.
+legacy=/etc/systemd/system/qaz-satellite-builder.service
+if [[ -f "$legacy" && ! -L "$legacy" ]] && grep -qx "Description=QAZ TRAIL ESA satellite builder" "$legacy"; then
+ cp -a "$legacy" "$backup/legacy-builder.service"
+ rm -f "$legacy"
+fi
 install -m 0644 "$src/deploy/admin_broker.py" /opt/qaz-trail/admin_broker.py
 install -m 0644 "$src/deploy/qaz-admin-control.socket" "$src/deploy/qaz-admin-control.service" /etc/systemd/system/
 # Existing API sandbox remains unchanged; local broker authenticates peer UID.
