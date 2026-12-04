@@ -36,7 +36,7 @@ chown root:qaztrail /srv/qaz-trail/releases
 chmod 2775 /srv/qaz-trail/releases
 install -d -m 0755 /etc/systemd/system/qaz-trail.service.d
 printf "[Service]\nReadWritePaths=/srv/qaz-trail/staging/admin-uploads /srv/qaz-trail/releases\n" > /etc/systemd/system/qaz-trail.service.d/admin-uploads.conf
-install -m 0644 "$src/server/admin_uploads.py" "$src/server/admin_ops.py" "$src/server/app.py" /opt/qaz-trail/app/server/
+install -m 0644 "$src/server/monitoring.py" "$src/server/admin_uploads.py" "$src/server/admin_ops.py" "$src/server/app.py" /opt/qaz-trail/app/server/
 install -m 0644 "$src"/web/admin/* /var/www/qaztrail-admin/
 python3 - "$conf" <<'PY'
 import pathlib,sys
@@ -57,6 +57,18 @@ if block not in s:
 upload = " location ^~ /ops/v2/uploads {\n    proxy_set_header X-Qaz-Admin 1;\n    proxy_set_header X-Qaz-User $remote_user;\n    client_max_body_size 4m;\n    proxy_read_timeout 180s;\n    proxy_pass http://127.0.0.1:18765;\n    add_header Cache-Control \"no-store\" always;\n }"
 if upload not in s:
     s=s.replace(" location ^~ /ops/v2/ {",upload+"\n location ^~ /ops/v2/ {",1)
+    p.write_text(s)
+# Expose only device enrollment, position and consent endpoints on API vhost.
+import re
+pattern=r"(server_name\s+api\.qaztrail\.kz\s*;)"
+route="""
+ location = /v1/monitoring/devices { client_max_body_size 4k; proxy_pass http://127.0.0.1:18765; }
+ location = /v1/monitoring/position { client_max_body_size 4k; proxy_pass http://127.0.0.1:18765; }
+ location = /v1/monitoring/consent { client_max_body_size 4k; proxy_pass http://127.0.0.1:18765; }
+"""
+if "location = /v1/monitoring/devices" not in s:
+    s,n=re.subn(pattern,lambda m:m.group(0)+route,s)
+    if n!=1: raise SystemExit("API vhost differs; inspect configuration")
     p.write_text(s)
 PY
 if ! nginx -t; then cp -a "$backup/nginx" "$conf"; exit 1; fi
