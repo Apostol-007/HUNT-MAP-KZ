@@ -36,3 +36,6 @@
 ## 5.25.9 (142)
 - Move address V2 download to maps.qaztrail.kz; require HTTPS and matching catalog host, bind resumable download identity to URL and digest.
 - Preserve existing installed databases and all other package endpoints.
+
+## 5.26.0 (143)
+- Add explicit satellite catalog and resumable installation from maps.qaztrail.kz, with final SHA-256, raster validation and offline network guard. Existing vector endpoints unchanged.

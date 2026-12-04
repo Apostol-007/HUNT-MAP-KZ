@@ -118,3 +118,6 @@ DAT-02: separate read-only backup source validation from destructive restore res
 
 ## 5.25.9 (142)
 SRC/PKG: operator confirmed address V2 publication on Hoster.kz cloud via HTTPS; 473350144 bytes, 1478918 records, SHA-256, SQLite schema and HTTP 206 validated. iOS endpoint migrated; resume identity includes URL and digest to reject previous-host resume data; no automatic network fallback. Existing installed data unchanged. Added source contract regression test. CI and physical iPhone acceptance pending. Other data migration remains open.
+
+## 5.26.0 (143)
+MAP/PKG: Satellite catalog UI, nearest-cell ordering, explicit fetch, validated manifest, 4 MiB range transfers and hash-bound partial file, static Nginx ETag compatibility, raster validation and satellite classification. Existing local maps preserved. Catalog unsigned, no automatic fallback. CI and on-device acceptance pending. Server operator confirmed four generated cells and bulk builder start, not national coverage.

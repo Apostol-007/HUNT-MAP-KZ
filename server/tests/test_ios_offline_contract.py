@@ -463,3 +463,15 @@ def test_address_catalog_uses_own_cloud_and_resume_is_host_bound():
     assert "resumeHash == resumeIdentity" in source
     assert "HuntNetworkPolicy.requireOnline()" in source
     assert "actual == catalog.sha256.lowercased()" in source
+
+
+def test_satellite_static_catalog_contract():
+    store = (IOS / "OfflineTiles.swift").read_text()
+    ui = (IOS / "OfflineManagerScreen.swift").read_text()
+    assert "https://maps.qaztrail.kz/satellite/" in store
+    assert "catalog.packages.allSatisfy" in store
+    assert "satelliteURL == nil" in store
+    assert "PackTransfer.validate" in store
+    assert "HuntNetworkPolicy.requireOnline()" in store
+    assert "satelliteCatalog" in ui
+    assert "tiles.installSatellite(item)" in ui

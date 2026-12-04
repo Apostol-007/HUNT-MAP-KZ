@@ -17,9 +17,50 @@ struct PublishedPack: Codable, Identifiable {
     var id: String { pack_id }
 }
 
+struct SatellitePackage: Codable, Identifiable {
+    let id: String
+    let name: String
+    let type: String
+    let format: String
+    let year: Int
+    let license: String
+    let attribution: String
+    let bounds: [Double]
+    let minzoom: Int
+    let maxzoom: Int
+    let file: String
+    let size_bytes: Int64
+    let sha256: String
+    var valid: Bool {
+        id.range(of: "^[NS][0-9]{2}[EW][0-9]{3}$", options: .regularExpression) != nil &&
+        file == id + ".mbtiles" && type == "satellite" && format == "mbtiles" &&
+        year == 2021 && license == "CC-BY-4.0" && !attribution.isEmpty &&
+        bounds.count == 4 && bounds.allSatisfy { $0.isFinite } &&
+        bounds[0] >= -180 && bounds[2] <= 180 && bounds[0] < bounds[2] &&
+        bounds[1] >= -85 && bounds[3] <= 85 && bounds[1] < bounds[3] &&
+        minzoom == 8 && maxzoom == 13 && size_bytes > 0 && size_bytes <= 200_000_000 &&
+        sha256.range(of: "^[a-fA-F0-9]{64}$", options: .regularExpression) != nil
+    }
+    var pack: PublishedPack {
+        PublishedPack(pack_id: "esa2021-" + id + "-" + sha256.lowercased(),
+                      scope: "region", scope_id: id, size_bytes: size_bytes,
+                      sha256: sha256.lowercased(), source_version: "ESA WorldCover 2021",
+                      license: license + " · " + attribution, verified: false,
+                      layers: ["raster-mbtiles", "satellite"])
+    }
+}
+private struct SatelliteCatalog: Decodable {
+    let schema_version: Int
+    let type: String
+    let year: Int
+    let packages: [SatellitePackage]
+}
+
 @MainActor final class OfflineTileStore: ObservableObject {
     @Published private(set) var installed: [PublishedPack] = []
     @Published private(set) var available: [PublishedPack] = []
+    @Published private(set) var satelliteCatalog: [SatellitePackage] = []
+    private static let satelliteBase = URL(string: "https://maps.qaztrail.kz/satellite/")!
     @Published private(set) var message: String = "Нет загруженной карты"
     @Published private(set) var busy = false
     @Published private(set) var revision = 0
@@ -73,12 +114,43 @@ struct PublishedPack: Codable, Identifiable {
             message = available.isEmpty ? "Нет опубликованных растровых пакетов для этого района" : "Доступно пакетов: \(available.count)"
         } catch { message = "Каталог: \(error.localizedDescription)" }
     }
+    func refreshSatellite() async {
+        guard !busy else { return }
+        busy = true; defer { busy = false }
+        do {
+            let url = Self.satelliteBase.appendingPathComponent("catalog.json")
+            var request = URLRequest(url: url)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.timeoutInterval = 30
+            let (file, response) = try await HuntNetworkPolicy.download(for: request)
+            defer { try? FileManager.default.removeItem(at: file) }
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  response.url == url,
+                  let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  size <= 2_000_000 else { throw StoreError.invalidManifest }
+            let catalog = try await HuntBackgroundWork.run {
+                try JSONDecoder().decode(SatelliteCatalog.self, from: Data(contentsOf: file))
+            }
+            guard catalog.schema_version == 1, catalog.type == "satellite", catalog.year == 2021,
+                  catalog.packages.count <= 2000, catalog.packages.allSatisfy({ $0.valid }),
+                  Set(catalog.packages.map(\.id)).count == catalog.packages.count else { throw StoreError.invalidManifest }
+            satelliteCatalog = catalog.packages
+            message = "Спутник ESA 2021: \(catalog.packages.count) опубликованных участков"
+        } catch { message = "Спутниковый каталог: \(error.localizedDescription)" }
+    }
+    func installSatellite(_ item: SatellitePackage) async {
+        guard item.valid, satelliteCatalog.contains(where: { $0.id == item.id && $0.sha256 == item.sha256 }) else {
+            message = StoreError.invalidManifest.localizedDescription; return
+        }
+        let pack = item.pack
+        if installed.contains(where: { $0.pack_id == pack.pack_id }) { return }
+        await install(pack, satelliteURL: Self.satelliteBase.appendingPathComponent(item.file))
+    }
     /// Resume is persisted in a .part file. Only a fully verified SQLite pack becomes visible.
     /// A partial file is bound to the expected content hash, so changed manifests cannot corrupt it.
-    func install(_ pack: PublishedPack) async {
+    func install(_ pack: PublishedPack, satelliteURL: URL? = nil) async {
         guard !busy else { return }; busy = true; progress = 0; defer { busy = false }
         do {
-            let base = try endpoint()
             guard pack.pack_id.range(of: "^[A-Za-z0-9_-]{1,100}$", options: .regularExpression) != nil,
                   pack.size_bytes > 0, pack.size_bytes < Int64.max / 2,
                   pack.sha256.range(of: "^[a-fA-F0-9]{64}$", options: .regularExpression) != nil,
@@ -86,7 +158,16 @@ struct PublishedPack: Codable, Identifiable {
             let needed = pack.size_bytes * 2 + 100_000_000
             if let capacity = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
                capacity < needed { throw StoreError.notEnoughStorage }
-            guard let remote = URL(string: "/v1/packs/\(pack.pack_id)", relativeTo: base) else { throw StoreError.invalidEndpoint }
+            let remote: URL
+            if let satelliteURL {
+                guard satelliteURL.scheme == "https", satelliteURL.host == Self.satelliteBase.host,
+                      pack.layers.contains("satellite") else { throw StoreError.invalidEndpoint }
+                remote = satelliteURL
+            } else {
+                let base = try endpoint()
+                guard let url = URL(string: "/v1/packs/\(pack.pack_id)", relativeTo: base) else { throw StoreError.invalidEndpoint }
+                remote = url
+            }
             let partial = folder.appendingPathComponent("\(pack.pack_id)-\(pack.sha256.lowercased()).part")
             // Drop stale partial files for older versions of this same logical package.
             let prefix = pack.pack_id + "-"
@@ -110,9 +191,15 @@ struct PublishedPack: Codable, Identifiable {
                 let length = Int(min(blockSize, pack.size_bytes - offset))
                 var request = URLRequest(url: remote)
                 request.setValue("bytes=\(offset)-\(offset + Int64(length) - 1)", forHTTPHeaderField: "Range")
-                request.setValue("\"\(pack.sha256.lowercased())\"", forHTTPHeaderField: "If-Range")
+                // Nginx static ETags are not content hashes. Final SHA-256 binds all resumed chunks.
+                if satelliteURL == nil {
+                    request.setValue("\"\(pack.sha256.lowercased())\"", forHTTPHeaderField: "If-Range")
+                }
+                request.timeoutInterval = 60
                 let (chunk, response) = try await HuntNetworkPolicy.data(for: request)
-                guard let http = response as? HTTPURLResponse, http.statusCode == 206 else { throw StoreError.badRange }
+                guard let http = response as? HTTPURLResponse, http.statusCode == 206,
+                      http.url?.scheme == "https", http.url?.host == remote.host,
+                      satelliteURL == nil || http.url == remote else { throw StoreError.badRange }
                 do {
                     try PackTransfer.validate(contentRange: http.value(forHTTPHeaderField: "Content-Range"),
                                               offset: offset, bytes: chunk.count,
@@ -128,17 +215,27 @@ struct PublishedPack: Codable, Identifiable {
                 try? FileManager.default.removeItem(at: partial)
                 throw StoreError.badChecksum
             }
-            guard RasterMBTiles.isSupported(partial) else { throw StoreError.unsupportedFormat }
+            guard try await HuntBackgroundWork.run({ RasterMBTiles.isSupported(partial) }) else { throw StoreError.unsupportedFormat }
+            try HuntNetworkPolicy.requireOnline()
             let staged = folder.appendingPathComponent("staging-\(UUID().uuidString).mbtiles")
+            defer { try? FileManager.default.removeItem(at: staged) }
             try await HuntBackgroundWork.run { try FileManager.default.copyItem(at: partial, to: staged) }
+            try HuntNetworkPolicy.requireOnline()
             let target = path(for: pack)
             if FileManager.default.fileExists(atPath: target.path) {
                 _ = try FileManager.default.replaceItemAt(target, withItemAt: staged)
             } else { try FileManager.default.moveItem(at: staged, to: target) }
             try? FileManager.default.removeItem(at: partial)
+            let previous = installed
             installed.removeAll { $0.pack_id == pack.pack_id }
             installed.append(pack)
-            try persist(); revision += 1
+            do { try persist() }
+            catch {
+                installed = previous
+                if satelliteURL != nil { try? FileManager.default.removeItem(at: target) }
+                throw error
+            }
+            revision += 1
             message = "Карта установлена, SHA-256 проверен. Источник: \(pack.license)"
         } catch { message = "Установка: \(error.localizedDescription). Частичная загрузка сохранена для продолжения." }
     }

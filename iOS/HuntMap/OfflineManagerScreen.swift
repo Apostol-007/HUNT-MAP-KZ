@@ -31,11 +31,11 @@ struct OfflineManagerScreen: View {
     @State private var freeBytes: Int64?
     @State private var showPackages = false
     @State private var packageKind: PackageKind = .vector
-    private enum PackageKind: String, CaseIterable { case vector = "PMTiles", raster = "MBTiles", roads = "Дороги", navigation = "Valhalla" }
+    private enum PackageKind: String, CaseIterable { case vector = "PMTiles", raster = "MBTiles", satellite = "Спутник", roads = "Дороги", navigation = "Valhalla" }
     @State private var job: Task<Void, Never>?
     @State private var deletePack: ProtomapsPack?
     private enum Filter: String, CaseIterable { case all = "Все", installed = "Установлено", missing = "Доступно" }
-    private var locked: Bool { startupBusy || job != nil || hosting.busy || protomaps.busy }
+    private var locked: Bool { startupBusy || job != nil || hosting.busy || protomaps.busy || tiles.busy }
     private func size(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
@@ -59,7 +59,7 @@ struct OfflineManagerScreen: View {
                     terrainControls
                     if let addressControls { addressControls.huntSurface() }
                     controls
-                    if hosting.busy || protomaps.busy || job != nil { progress }
+                    if hosting.busy || protomaps.busy || tiles.busy || job != nil { progress }
                     if showPackages {
                         Picker("Тип пакета", selection: $packageKind) {
                             ForEach(PackageKind.allCases, id: \.self) { kind in Text(kind.rawValue).tag(kind) }
@@ -67,6 +67,7 @@ struct OfflineManagerScreen: View {
                         switch packageKind {
                         case .vector: vectorSection
                         case .raster: rasterSection
+                        case .satellite: satelliteSection
                         case .roads: roadsSection
                         case .navigation: navigationSection
                         }
@@ -156,6 +157,10 @@ struct OfflineManagerScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Спутник и рельеф").font(.headline)
             Text("Импортируйте только снимки с разрешением на локальное хранение. Тип спутникового файла подтверждает пользователь.").font(.caption)
+            Button("Спутниковый каталог QAZ TRAIL") {
+                packageKind = .satellite
+                start { await tiles.refreshSatellite() }
+            }.disabled(locked || strictNetworkOffline)
             Button("Импорт спутникового MBTiles") { importingSatellite = true }.disabled(tiles.busy)
             Text(tiles.message).font(.caption)
             Button("Импорт DEM SRTM (.hgt)") { importingDEM = true }
@@ -270,6 +275,10 @@ struct OfflineManagerScreen: View {
                 ProgressView(value: protomaps.progress).tint(HuntReference.green)
                 Text("Прогресс проверки файла, не сетевой счётчик").font(.caption2)
             }
+            if tiles.busy {
+                Text(tiles.message).font(.caption)
+                ProgressView(value: tiles.progress).tint(HuntReference.green)
+            }
             if job != nil {
                 HuntAction(title: "Прервать операцию", symbol: "stop.circle") { job?.cancel() }
             }
@@ -320,6 +329,38 @@ struct OfflineManagerScreen: View {
                 }
             }
             Text(hosting.status).font(.caption).foregroundStyle(HuntReference.muted)
+        }
+    }
+    private var satelliteSection: some View {
+        LazyVStack(alignment: .leading, spacing: 10) {
+            Text("Спутниковые карты ESA · 2021").font(.headline)
+            Text("Sentinel-2, 10 м исходное разрешение, Z8–Z13. © ESA WorldCover, Copernicus Sentinel-2, CC BY 4.0. Снимки не текущие.").font(.caption)
+            HuntAction(title: "Получить спутниковый каталог", symbol: "satellite") {
+                start { await tiles.refreshSatellite() }
+            }.disabled(locked || strictNetworkOffline)
+            let installedIDs = Set(tiles.installed.map(\.pack_id))
+            let items = tiles.satelliteCatalog.sorted { a, b in
+                guard let p = currentPosition else { return a.id < b.id }
+                func distance(_ item: SatellitePackage) -> Double {
+                    let b = item.bounds
+                    return hypot((b[0]+b[2])/2-p.longitude, (b[1]+b[3])/2-p.latitude)
+                }
+                let da = distance(a), db = distance(b)
+                return da == db ? a.id < b.id : da < db
+            }
+            ForEach(items.filter { matches($0.name + " " + $0.id, installed: installedIDs.contains($0.pack.pack_id)) }) { item in
+                let ready = installedIDs.contains(item.pack.pack_id)
+                VStack(alignment: .leading, spacing: 8) {
+                    packageTitle(item.id, detail: size(item.size_bytes) + " · Z8–Z13 · 2021", state: ready ? "Установлено" : "Доступно")
+                    Text(item.name).font(.caption)
+                    if !ready {
+                        HuntAction(title: "Скачать спутник", symbol: "arrow.down.circle") {
+                            start { await tiles.installSatellite(item) }
+                        }.disabled(locked || strictNetworkOffline)
+                    }
+                }.huntSurface()
+            }
+            Text(tiles.message).font(.caption)
         }
     }
     private var roadsSection: some View {
