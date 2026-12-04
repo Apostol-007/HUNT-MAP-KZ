@@ -12,10 +12,11 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent
-PACKS = ROOT / 'packs'
+DATA_ROOT = Path(os.environ.get('QAZ_DATA_ROOT', str(ROOT)))
+PACKS = DATA_ROOT / 'packs'
 app = FastAPI(title='HUNT MAP KZ Pack API (prototype)', version='0.8.0')
-WILDLIFE_PACKS = ROOT / 'wildlife_packs'
-BOUNDARIES = ROOT / 'boundaries'
+WILDLIFE_PACKS = DATA_ROOT / 'wildlife_packs'
+BOUNDARIES = DATA_ROOT / 'boundaries'
 
 class ManifestRecord(BaseModel):
     pack_id: str

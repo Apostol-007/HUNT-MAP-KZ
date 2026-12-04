@@ -66,3 +66,7 @@ Every stored GPS track in **Данные → Маршруты** has actions **П
 ## QAZ TRAIL 5.25.0 — эксплуатация автономных данных
 
 В менеджере офлайн-карт отдельно импортируются лицензированные спутниковые MBTiles и распакованные SRTM HGT (например N43E076.hgt, 1201×1201 или 3601×3601, EGM96). Источник и права на импортированные снимки подтверждает пользователь; обычный обзорный MBTiles не является спутником. HGT не содержит лицензионного манифеста, поэтому храните сведения об источнике отдельно. Проверка высоты доступна в менеджере карт. При запуске можно восстановить назначение и непройденные остановки, пересчитав маршрут от GPS. Автоматическое обновление при запуске только при ранее включённой настройке hunt.startup.autoDownloadPackages. Сборка: GitHub Actions ios-unsigned-ipa; тесты: swift test --package-path Core и pytest server/tests. См. IMPLEMENTATION_REPORT.md.
+
+## QAZ TRAIL Cloud
+
+Ubuntu 24.04 deployment: [deploy/README.md](deploy/README.md). Separate loopback-only API; existing hosting remains unchanged.
