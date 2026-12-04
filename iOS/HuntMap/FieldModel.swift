@@ -497,6 +497,7 @@ struct LocalData: Codable {
         fieldVerticalAccuracy = fieldAltitude == nil ? nil : fix.verticalAccuracy
         fieldCourse = fix.course >= 0 && fix.course.isFinite ? fix.course : nil
         coordinate=p
+        SafetyMonitoring.shared.submit(fix)
         status="GPS ±\(Int(fix.horizontalAccuracy)) м"
         checkSelectedGround(fix, point: p)
         updateRecordedGuidance(fix, position: p)
