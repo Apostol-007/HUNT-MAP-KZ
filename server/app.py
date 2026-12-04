@@ -255,3 +255,7 @@ async def weather_grid(bbox: str = Query(..., min_length=7, max_length=100),
         raise HTTPException(422, str(error)) from error
     except Exception:
         raise HTTPException(503, 'Weather provider unavailable')
+
+
+from server.web_map import router as web_router
+app.include_router(web_router)

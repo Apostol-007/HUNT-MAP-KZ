@@ -1,0 +1,13 @@
+"use strict";
+const map=L.map("map",{zoomControl:false}).setView([48,67],5);
+L.control.zoom({position:"topright"}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+const satellite=L.tileLayer("/v1/web/satellite/{z}/{x}/{y}",{minZoom:8,maxNativeZoom:13,maxZoom:18,attribution:"ESA WorldCover 2021 · CC BY 4.0"}).addTo(map);
+const message=document.getElementById("message");
+const cells=L.geoJSON(null,{style:{color:"#b4ee67",weight:1,fillOpacity:.12},onEachFeature:(f,l)=>{l.bindTooltip(f.properties.id);l.on("click",()=>map.fitBounds(l.getBounds(),{maxZoom:11}));}}).addTo(map);
+fetch("/v1/web/coverage").then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{cells.addData(data);message.textContent="Опубликовано участков: "+data.features.length+" · ESA 2021"}).catch(()=>message.textContent="Каталог недоступен");
+document.getElementById("coverage").onclick=()=>map.hasLayer(cells)?map.removeLayer(cells):cells.addTo(map);
+document.getElementById("locate").onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{map.setView([p.coords.latitude,p.coords.longitude],13);L.circle([p.coords.latitude,p.coords.longitude],{radius:p.coords.accuracy}).addTo(map)},()=>message.textContent="Геолокация недоступна"):message.textContent="Геолокация не поддерживается";
+let marker;
+document.getElementById("search").onsubmit=async e=>{e.preventDefault();const list=document.getElementById("results");list.replaceChildren();try{const r=await fetch("/v1/web/search?q="+encodeURIComponent(document.getElementById("query").value));if(!r.ok)throw Error();const items=await r.json();if(!items.length)list.textContent="Ничего не найдено";for(const item of items){if(!Number.isFinite(item.lat)||!Number.isFinite(item.lon))continue;const b=document.createElement("button");b.textContent=[item.name,item.address,item.house].filter(Boolean).join(" · ");b.onclick=()=>{map.setView([item.lat,item.lon],13);if(marker)marker.remove();marker=L.marker([item.lat,item.lon]).addTo(map);list.replaceChildren()};list.append(b)}}catch{list.textContent="Поиск временно недоступен"}};
+map.on("click",e=>{message.textContent=e.latlng.lat.toFixed(6)+", "+e.latlng.lng.toFixed(6)});
