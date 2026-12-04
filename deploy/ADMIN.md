@@ -5,3 +5,6 @@ Inventory of actual IPA files, address and Valhalla archives; downloadable file 
 
 ## 4.1 live monitoring
 Authenticated /ops/v2/metrics reads procfs and disk only. Visible browser polls once per second after response, service/catalog overview every five seconds after response. No overlapping requests per loop, automatic reconnect and backoff, pause while hidden, resume on focus. Metrics update existing DOM nodes. Live and slower service timestamps separate; existing chart retains last 30 samples in browser memory. No new dependencies or privilege changes.
+
+## 5.0 release uploads
+IPA-only resumable upload, 4 MiB chunks, maximum 2 GiB, 8 active sessions, 10 GiB disk reserve. Operator supplies expected SHA-256; validates archive metadata without extraction, publishes with an atomic hard link and no overwrite. Explicit confirmation, staged discard only. Writes restricted to release and dedicated staging directories. Existing file names never replaced. Checksums do not verify Apple signature or provenance. Admin audit events go to API journal. Published package/map management remains separate.

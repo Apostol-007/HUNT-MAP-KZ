@@ -262,3 +262,6 @@ app.include_router(web_router)
 
 from server.admin_ops import router as admin_router
 app.include_router(admin_router)
+
+from server.admin_uploads import router as upload_router
+app.include_router(upload_router)

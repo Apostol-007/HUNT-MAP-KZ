@@ -34,6 +34,14 @@ server {
  index index.html;
  location / { try_files $uri $uri/ =404; }
  location = /ops/status { proxy_pass http://127.0.0.1:18765; add_header Cache-Control "no-store" always; }
+ location ^~ /ops/v2/uploads {
+    proxy_set_header X-Qaz-Admin 1;
+    proxy_set_header X-Qaz-User $remote_user;
+    client_max_body_size 4m;
+    proxy_read_timeout 180s;
+    proxy_pass http://127.0.0.1:18765;
+    add_header Cache-Control "no-store" always;
+ }
  location ^~ /ops/v2/ {
     proxy_set_header X-Qaz-Admin 1;
     proxy_set_header X-Qaz-User $remote_user;

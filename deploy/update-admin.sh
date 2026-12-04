@@ -19,7 +19,13 @@ install -m 0644 "$src/deploy/qaz-satellite-builder.service" /etc/systemd/system/
 install -m 0644 "$src/deploy/admin_broker.py" /opt/qaz-trail/admin_broker.py
 install -m 0644 "$src/deploy/qaz-admin-control.socket" "$src/deploy/qaz-admin-control.service" /etc/systemd/system/
 # Existing API sandbox remains unchanged; local broker authenticates peer UID.
-install -m 0644 "$src/server/admin_ops.py" "$src/server/app.py" /opt/qaz-trail/app/server/
+install -d -o qaztrail -g qaztrail -m 0700 /srv/qaz-trail/staging/admin-uploads
+# Give the API write access only to the IPA staging and release directories.
+chown root:qaztrail /srv/qaz-trail/releases
+chmod 2775 /srv/qaz-trail/releases
+install -d -m 0755 /etc/systemd/system/qaz-trail.service.d
+printf "[Service]\nReadWritePaths=/srv/qaz-trail/staging/admin-uploads /srv/qaz-trail/releases\n" > /etc/systemd/system/qaz-trail.service.d/admin-uploads.conf
+install -m 0644 "$src/server/admin_uploads.py" "$src/server/admin_ops.py" "$src/server/app.py" /opt/qaz-trail/app/server/
 install -m 0644 "$src"/web/admin/* /var/www/qaztrail-admin/
 python3 - "$conf" <<'PY'
 import pathlib,sys
@@ -36,6 +42,10 @@ block=''' location ^~ /ops/v2/ {
 if block not in s:
     if needle not in s: raise SystemExit("Admin vhost differs; no nginx change")
     s=s.replace(needle,needle+"\n"+block,1)
+    p.write_text(s)
+upload = " location ^~ /ops/v2/uploads {\n    proxy_set_header X-Qaz-Admin 1;\n    proxy_set_header X-Qaz-User $remote_user;\n    client_max_body_size 4m;\n    proxy_read_timeout 180s;\n    proxy_pass http://127.0.0.1:18765;\n    add_header Cache-Control \"no-store\" always;\n }"
+if upload not in s:
+    s=s.replace(" location ^~ /ops/v2/ {",upload+"\n location ^~ /ops/v2/ {",1)
     p.write_text(s)
 PY
 if ! nginx -t; then cp -a "$backup/nginx" "$conf"; exit 1; fi
