@@ -1,0 +1,8 @@
+[Unit]
+Description=QAZ TRAIL memory safety check every 10 seconds
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=10s
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

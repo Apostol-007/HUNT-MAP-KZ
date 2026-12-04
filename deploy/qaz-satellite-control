@@ -11,14 +11,16 @@ running() {
 }
 case "$1" in
  guard)
-   if running "$legacy" || running qaz-valhalla.service; then
-     echo "Legacy generator or routing is active; refusing concurrent execution" >&2
+   if running "$legacy"; then
+     echo "Legacy generator is active; refusing duplicate execution" >&2
      exit 1
    fi
+   avail=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+   (( avail >= 900000 )) || { echo "Insufficient available RAM for builder" >&2; exit 1; }
    ;;
  start)
    if running "$legacy" || running "$worker"; then exit 0; fi
-   if running qaz-valhalla.service; then echo "Stop routing first" >&2; exit 1; fi
+   "$0" guard
    /usr/bin/systemctl reset-failed "$worker" 2>/dev/null || true
    /usr/bin/systemctl start --no-block "$worker"
    ;;

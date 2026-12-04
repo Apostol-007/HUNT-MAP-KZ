@@ -1,7 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-for unit in qaz-satellite-builder.service qaz-satellite-worker.service; do
- if [[ "$unit" == qaz-satellite-builder.service && ! -e /run/systemd/transient/qaz-satellite-builder.service && ! -e /etc/systemd/system/qaz-satellite-builder.service ]]; then continue; fi
- state=$(systemctl show "$unit" -p ActiveState --value)
- case "$state" in active|activating|deactivating|reloading) echo "Stop satellite generation before routing" >&2; exit 1;; esac
-done
+# The old transient generator has no reviewed resource limits for shared mode.
+legacy=qaz-satellite-builder.service
+if [[ -e /run/systemd/transient/$legacy || -e /etc/systemd/system/$legacy ]]; then
+ state=$(systemctl show "$legacy" -p ActiveState --value)
+ case "$state" in active|activating|deactivating|reloading) echo "Stop legacy generator first" >&2; exit 1;; esac
+fi
+avail=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+(( avail >= 500000 )) || { echo "Insufficient available memory for routing" >&2; exit 1; }

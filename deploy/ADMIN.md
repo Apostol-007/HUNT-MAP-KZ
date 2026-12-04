@@ -14,3 +14,6 @@ Interactive Leaflet coverage map, published package selection, bounded SHA-256/S
 
 ## 5.1.1 transient migration
 Permanent generator now has a distinct name qaz-satellite-worker.service. Legacy transient jobs are preserved and shown only while their fragment exists. Both journals remain visible. Never remove /run/systemd/transient files. Update removes only the recognized old persistent unit and reloads systemd, without restarting a running generator. Routing guard refuses concurrent start instead of stopping the other service automatically.
+
+## Shared routing profile
+Run deploy/enable-shared-routing.sh on an installed, running Valhalla host with builder stopped. Updates Docker limits without restarting it; keeps routing graph/config and published packages. Background worker MemoryHigh 700M, MemoryMax 850M, swap 256M, CPU 40%, routing 450M RAM/600M total, CPU 50%. A host timer stops the worker after sustained available memory below 250 MiB; manual restart only, no automatic restart loop. Builder is not started by deployment. Failed deployment restores prior service definitions and restarts routing. Shared mode remains experimental until route tests under actual generator load pass.
