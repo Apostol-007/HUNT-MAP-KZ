@@ -122,6 +122,7 @@ struct HuntSettingsScreen:View {
                         if let url=URL(string:UIApplication.openSettingsURLString) {UIApplication.shared.open(url)}
                     }
                 }
+                SafetyMonitoringSettings()
                 Section("Погода") {
                     Toggle("Ветер в м/с",isOn:$windMS)
                     Toggle("Давление в мм рт. ст.",isOn:$pressureMMHG)
