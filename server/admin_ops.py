@@ -10,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Literal
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 router = APIRouter(prefix="/ops/v2")
@@ -122,14 +122,6 @@ def journal(request: Request):
     if code: raise HTTPException(503,"Satellite journal unavailable")
     return {"lines":out[-24000:].splitlines()}
 
-@router.post("/satellite/{action}")
-def satellite_action(action:Literal["start","stop"],request:Request):
-    private(request,True)
-    # One exact, root-owned helper with a fixed unit and fixed arguments.
-    code,_=broker(action)
-    if code: raise HTTPException(503,"Action failed; inspect service state")
-    return JSONResponse({"accepted":True,"service":builder_state()})
-
 # Read-only inventory and bounded verification: never accept arbitrary paths.
 DATASETS = {"addresses": "maps/addresses-v2/kazakhstan_addresses.sqlite",
             "valhalla": "maps/valhalla/valhalla_tiles.tar"}
@@ -226,9 +218,11 @@ def get_plan(request:Request):
     private(request)
     return json.loads(PLAN.read_text()) if PLAN.is_file() else {"west":46,"south":40,"east":88,"north":56,"limit":0}
 
-@router.post("/satellite/plan")
+def require_satellite_mutation(request: Request):
+    private(request, True)
+
+@router.post("/satellite/plan", dependencies=[Depends(require_satellite_mutation)])
 def set_plan(plan:SatellitePlan,request:Request):
-    private(request,True)
     if not plan.west<plan.east or not plan.south<plan.north: raise HTTPException(422,"Invalid bounds")
     import tempfile
     if not PLAN.parent.is_dir(): raise HTTPException(503,"Plan storage not configured")
@@ -241,3 +235,12 @@ def set_plan(plan:SatellitePlan,request:Request):
     finally: temp.unlink(missing_ok=True)
     print(json.dumps({"event":"satellite_plan","user":request.headers["x-qaz-user"],"plan":plan.model_dump()}),flush=True)
     return {"saved":True,"applies":"next_start"}
+
+# Register the parameterized action route after exact satellite endpoints.
+@router.post("/satellite/{action}")
+def satellite_action(action:Literal["start","stop"],request:Request):
+    private(request,True)
+    # One exact, root-owned helper with a fixed unit and fixed arguments.
+    code,_=broker(action)
+    if code: raise HTTPException(503,"Action failed; inspect service state")
+    return JSONResponse({"accepted":True,"service":builder_state()})
