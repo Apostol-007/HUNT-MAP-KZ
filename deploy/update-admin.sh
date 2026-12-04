@@ -62,10 +62,12 @@ if upload not in s:
 import re
 pattern=r"(server_name\s+api\.qaztrail\.kz\s*;)"
 route="""
- location = /v1/monitoring/devices { client_max_body_size 4k; proxy_pass http://127.0.0.1:18765; }
+ location = /v1/monitoring/devices { client_max_body_size 4k; proxy_set_header X-Real-IP $remote_addr; proxy_pass http://127.0.0.1:18765; }
  location = /v1/monitoring/position { client_max_body_size 4k; proxy_pass http://127.0.0.1:18765; }
  location = /v1/monitoring/consent { client_max_body_size 4k; proxy_pass http://127.0.0.1:18765; }
 """
+s=s.replace("location = /v1/monitoring/devices { client_max_body_size 4k; proxy_pass", "location = /v1/monitoring/devices { client_max_body_size 4k; proxy_set_header X-Real-IP $remote_addr; proxy_pass")
+p.write_text(s)
 if "location = /v1/monitoring/devices" not in s:
     s,n=re.subn(pattern,lambda m:m.group(0)+route,s)
     if n!=1: raise SystemExit("API vhost differs; inspect configuration")
