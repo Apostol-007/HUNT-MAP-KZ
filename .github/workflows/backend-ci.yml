@@ -32,4 +32,4 @@ jobs:
         run: bash -n deploy/update-admin.sh
       - name: Check admin JavaScript
         run: |
-          for file in web/admin/*.js; do node --check "$file"; done
+          for file in web/admin/*.js web/site/*.js; do node --check "$file"; done
