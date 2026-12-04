@@ -109,3 +109,6 @@ Valhalla bicycle profile and conservative local-road preference using auto costi
 
 ## 5.25.6 (139)
 MAP-01/02: share one style resolver for creation and updates, preserve raster-only satellite style, deduplicate style requests and update delegate flags before requesting a new style. This fixes a concrete style inconsistency; cause of XCTest connection loss is not proven. NAV-01: update outdated source contract to cover all four costing profiles, expand executable Core profile assertions. Previous 5.25.5: IPA/address success, Core tests passed but server contract failed, simulator 8/9 passed (map transition lost XCTest connection). New CI pending; no full module acceptance asserted.
+
+## 5.25.7 (140)
+PKG-02: accept HTTP 206 only when resuming the same catalog hash; retain full size, HTTPS host and SHA-256 validation before atomic installation. DEM-01: profile from recorded-track preview for continuous tracks, explicit refusal for discontinuities; sample grades exclude NoData and zero distance, tested with fixture. No slope-based ETA, hillshade or contour claims. Prior 5.25.6 IPA/Core/server/address success; simulator cancelled. New CI pending.

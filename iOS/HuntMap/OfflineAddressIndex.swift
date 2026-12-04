@@ -122,6 +122,7 @@ actor OfflineAddressIndex {
         download.timeoutInterval = 120
         let resumeHash = try? String(contentsOf: resumeHashFile, encoding: .utf8)
         let resumeData = resumeHash == catalog.sha256 ? try? Data(contentsOf: resumeFile) : nil
+        let resuming = resumeData.map { !$0.isEmpty } ?? false
         let observer = AddressDownloadProgress(expected: catalog.size_bytes, report: progress)
         let session = try HuntNetworkPolicy.session(delegate: observer)
         defer { HuntNetworkPolicy.finish(session) }
@@ -150,7 +151,8 @@ actor OfflineAddressIndex {
         try? FileManager.default.removeItem(at: resumeFile)
         try? FileManager.default.removeItem(at: resumeHashFile)
         progress(1)
-        guard (reply as? HTTPURLResponse)?.statusCode == 200,
+        guard let status = (reply as? HTTPURLResponse)?.statusCode,
+              status == 200 || (resuming && status == 206),
               reply.url?.scheme == "https", reply.url?.host == catalogURL.host,
               Int64(try temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1) == catalog.size_bytes else {
             throw failure("Размер загруженной адресной базы не совпадает")

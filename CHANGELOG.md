@@ -24,3 +24,7 @@
 ## 5.25.6 (139)
 - Prevent inconsistent satellite style selection and repeated style requests.
 - Update Valhalla integration contract and test all four travel profiles.
+
+## 5.25.7 (140)
+- Allow validated resumed address database downloads.
+- Recorded-track DEM profiles and sampled grade calculation without bridging gaps.

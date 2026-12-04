@@ -19,6 +19,16 @@ public struct TerrainProfile: Sendable {
     public var minimum: Double? { samples.compactMap(\.elevation).min() }
     public var maximum: Double? { samples.compactMap(\.elevation).max() }
     public var knownCount: Int { samples.filter { $0.elevation != nil }.count }
+    /// Grade in percent between adjacent known samples; never crosses NoData.
+    public var grades: [Double] {
+        zip(samples, samples.dropFirst()).compactMap { a, b in
+            guard let low = a.elevation, let high = b.elevation,
+                  low.isFinite, high.isFinite else { return nil }
+            let run = b.distance - a.distance
+            guard run.isFinite, run > 0 else { return nil }
+            return (high - low) / run * 100
+        }
+    }
     public var ascent: Double {
         zip(samples, samples.dropFirst()).reduce(0) { sum, pair in
             guard let a = pair.0.elevation, let b = pair.1.elevation else { return sum }

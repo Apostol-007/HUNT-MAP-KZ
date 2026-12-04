@@ -30,7 +30,10 @@ struct TerrainProfileScreen: View {
                             }.frame(height: 180).accessibilityLabel("Профиль высот; пропуски не соединяются")
                             Text("Мин. \(Int(low.rounded())) м · Макс. \(Int(high.rounded())) м")
                             Text("Набор ≥ \(Int(profile.ascent.rounded())) м · Спуск ≥ \(Int(profile.descent.rounded())) м")
-                            Text("Оценка по отсчётам; пропуски и мелкие перепады не учитываются.").font(.caption)
+                            if let maximum = profile.grades.map(abs).max() {
+                                Text(String(format: "Максимальный уклон между отсчётами: %.1f%%", maximum))
+                            }
+                            Text("Оценка по отсчётам; пропуски и мелкие перепады не учитываются. Уклон не является оценкой проходимости.").font(.caption)
                         } else { Text("Нет локальных высот для данного пути. Импортируйте HGT в менеджере офлайн-карт.") }
                     } else if !error.isEmpty { Text(error).foregroundStyle(.orange) }
                     else { ProgressView("Расчёт локального профиля…") }

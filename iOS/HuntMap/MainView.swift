@@ -1486,6 +1486,17 @@ struct MainView: View {
                     Button("Остановить прохождение") { stopRecordedTrack() }
                         .buttonStyle(.bordered)
                 } else {
+                    Button {
+                        guard let track = ([model.currentTrack].compactMap { $0 } + model.tracks).first(where: { $0.id == route.trackID }),
+                              !track.hasDiscontinuity else {
+                            routingError = "Профиль DEM для трека с разрывами недоступен: нельзя соединять пропуски."
+                            return
+                        }
+                        demProfilePath = route.points
+                        showDEMProfile = true
+                    } label: { Label("Профиль высот DEM", systemImage: "mountain.2") }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("recorded_track_dem")
                     Slider(value: Binding(get: { Double(recordedRoutePreviewIndex) },
                                           set: { recordedRoutePreviewIndex = Int($0); recordedRoutePlay = false;
                                                  playbackTask?.cancel() }),
