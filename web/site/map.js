@@ -80,6 +80,7 @@ const all=[];for(const f of features){const g=f.geometry;if(!g||!["Point","LineS
 async function boot(){
  try{
  if(!window.maplibregl)throw Error("MapLibre не загружен");
+ if("serviceWorker" in navigator){try{await Promise.race([(async()=>{await navigator.serviceWorker.register("/sw.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(resolve=>navigator.serviceWorker.addEventListener("controllerchange",resolve,{once:true}))})(),new Promise(resolve=>setTimeout(resolve,4000))])}catch{}}
  base=await get(STYLE,15000);
  if(base.version!==8||!Array.isArray(base.layers))throw Error("Некорректный стиль карты");
  let camera={center:[67,48],zoom:4.5};try{const c=JSON.parse(localStorage.getItem("qaztrail.camera")||"null");if(c&&valid(c.center)&&Number.isFinite(c.zoom)){camera={center:c.center,zoom:Math.max(2,Math.min(19,c.zoom))};if(["standard","satellite","hybrid"].includes(c.mode))mode=c.mode}}catch{}
