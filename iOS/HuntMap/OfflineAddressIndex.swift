@@ -89,13 +89,15 @@ actor OfflineAddressIndex {
         guard !downloading else { throw failure("Загрузка уже выполняется") }
         downloading = true
         defer { downloading = false }
-        let catalogURL = URL(string: "https://create.web-works.kz/maps/addresses/catalog.json")!
+        let catalogURL = URL(string: "https://maps.qaztrail.kz/addresses-v2/catalog.json")!
         var request = URLRequest(url: catalogURL)
         request.timeoutInterval = 30
         request.cachePolicy = .reloadIgnoringLocalCacheData
         try HuntNetworkPolicy.requireOnline()
         let (data, response) = try await HuntNetworkPolicy.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 65536 else {
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              response.url?.scheme == "https", response.url?.host == catalogURL.host,
+              data.count <= 65536 else {
             throw failure("Каталог адресов недоступен")
         }
         let catalog = try JSONDecoder().decode(Catalog.self, from: data)
@@ -121,7 +123,8 @@ actor OfflineAddressIndex {
         var download = URLRequest(url: databaseURL)
         download.timeoutInterval = 120
         let resumeHash = try? String(contentsOf: resumeHashFile, encoding: .utf8)
-        let resumeData = resumeHash == catalog.sha256 ? try? Data(contentsOf: resumeFile) : nil
+        let resumeIdentity = databaseURL.absoluteString + "|" + catalog.sha256
+        let resumeData = resumeHash == resumeIdentity ? try? Data(contentsOf: resumeFile) : nil
         let resuming = resumeData.map { !$0.isEmpty } ?? false
         let observer = AddressDownloadProgress(expected: catalog.size_bytes, report: progress)
         let session = try HuntNetworkPolicy.session(delegate: observer)
@@ -139,7 +142,7 @@ actor OfflineAddressIndex {
         } catch {
             if let partial = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data, !partial.isEmpty {
                 try? partial.write(to: resumeFile, options: .atomic)
-                try? catalog.sha256.write(to: resumeHashFile, atomically: true, encoding: .utf8)
+                try? resumeIdentity.write(to: resumeHashFile, atomically: true, encoding: .utf8)
             } else {
                 try? FileManager.default.removeItem(at: resumeFile)
                 try? FileManager.default.removeItem(at: resumeHashFile)

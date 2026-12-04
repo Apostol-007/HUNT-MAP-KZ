@@ -32,3 +32,7 @@
 ## 5.25.8 (141)
 - Separate backup source and restore validation; verify encoded archive before sharing.
 - Explicit share sheet and actionable backup error reporting.
+
+## 5.25.9 (142)
+- Move address V2 download to maps.qaztrail.kz; require HTTPS and matching catalog host, bind resumable download identity to URL and digest.
+- Preserve existing installed databases and all other package endpoints.

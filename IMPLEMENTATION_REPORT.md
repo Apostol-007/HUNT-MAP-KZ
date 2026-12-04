@@ -115,3 +115,6 @@ PKG-02: accept HTTP 206 only when resuming the same catalog hash; retain full si
 
 ## 5.25.8 (141)
 DAT-02: separate read-only backup source validation from destructive restore restrictions; require loaded/readable field storage; validate archive round-trip before publishing share URL, keep encoding and file writes off main actor. Explicit UIKit activity sheet and accessible status/error; UI test reports actual failure and scrolls to reveal lazy form row. 5.25.7 CI IPA/Core/server/address succeeded; simulator 8/9, backup failed, map transition passed. New CI pending; cause of previous backup failure not proven, full acceptance outstanding.
+
+## 5.25.9 (142)
+SRC/PKG: operator confirmed address V2 publication on Hoster.kz cloud via HTTPS; 473350144 bytes, 1478918 records, SHA-256, SQLite schema and HTTP 206 validated. iOS endpoint migrated; resume identity includes URL and digest to reject previous-host resume data; no automatic network fallback. Existing installed data unchanged. Added source contract regression test. CI and physical iPhone acceptance pending. Other data migration remains open.

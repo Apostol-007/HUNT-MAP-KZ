@@ -452,3 +452,14 @@ def test_satellite_requires_explicit_local_pack_and_legacy_downloads_use_policy(
     assert 'maps.satellitePaths' in main
     assert 'URLSession.shared.data(' not in tiles
     assert 'SavedRouteIntent.clear()' in main
+
+
+def test_address_catalog_uses_own_cloud_and_resume_is_host_bound():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[2] / "iOS/HuntMap/OfflineAddressIndex.swift").read_text(encoding="utf-8")
+    assert "https://maps.qaztrail.kz/addresses-v2/catalog.json" in source
+    assert "response.url?.host == catalogURL.host" in source
+    assert 'databaseURL.absoluteString + "|" + catalog.sha256' in source
+    assert "resumeHash == resumeIdentity" in source
+    assert "HuntNetworkPolicy.requireOnline()" in source
+    assert "actual == catalog.sha256.lowercased()" in source

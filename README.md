@@ -70,3 +70,6 @@ Every stored GPS track in **Данные → Маршруты** has actions **П
 ## QAZ TRAIL Cloud
 
 Ubuntu 24.04 deployment: [deploy/README.md](deploy/README.md). Separate loopback-only API; existing hosting remains unchanged.
+
+### QAZ TRAIL address catalog (5.25.9)
+Address V2 downloads use `https://maps.qaztrail.kz/addresses-v2/catalog.json`. Cloud publication confirmed by operator: 473350144 bytes, SHA-256 e3934bc9ca5057fc9d88ddd792bae574cfa14bcecb047f6a0fb5e140fb2dbf5d, 1478918 records, SQLite quick_check and required schema passed, HTTP 206 returned 1024 bytes. Existing installed database and receipt remain valid. Partial downloads from the previous host are not reused. Other package endpoints unchanged; no automatic fallback.
