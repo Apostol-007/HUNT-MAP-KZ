@@ -244,3 +244,19 @@ def satellite_action(action:Literal["start","stop"],request:Request):
     code,_=broker(action)
     if code: raise HTTPException(503,"Action failed; inspect service state")
     return JSONResponse({"accepted":True,"service":builder_state()})
+
+
+@router.get("/monitoring/devices")
+def monitoring_devices(request: Request):
+    private(request)
+    path = ROOT / "staging/admin-uploads/monitoring.sqlite"
+    if not path.is_file():
+        return JSONResponse({"devices": [], "configured": False}, headers={"Cache-Control":"no-store"})
+    now = time.time()
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=2)) as db:
+        db.row_factory = sqlite3.Row
+        rows = db.execute("""SELECT id,label,lat,lon,accuracy,measured_at,received_at
+            FROM devices WHERE consent_at IS NOT NULL AND received_at >= ?
+            AND measured_at >= ? AND lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180
+            AND accuracy BETWEEN 0 AND 100 ORDER BY id LIMIT 5000""", (now-86400,now-86400)).fetchall()
+    return JSONResponse({"configured": True, "devices":[dict(row,status="online" if now-row["measured_at"]<=60 and now-row["received_at"]<=60 else "offline") for row in rows]},headers={"Cache-Control":"no-store"})
