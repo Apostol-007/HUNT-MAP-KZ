@@ -14,8 +14,8 @@ cp -a /opt/qaz-trail/app/server "$backup/server"
 cp -a /var/www/qaztrail "$backup/site"
 if [[ -d /var/www/qaztrail-admin ]]; then cp -a /var/www/qaztrail-admin "$backup/admin"; fi
 install -d -m 0755 /var/www/qaztrail/vendor /var/www/qaztrail-admin
-if [[ ! -f /etc/nginx/qaztrail-admin.htpasswd ]]; then
-    htpasswd -cB /etc/nginx/qaztrail-admin.htpasswd admin
+if [[ ! -s /etc/nginx/qaztrail-admin.htpasswd ]]; then
+    htpasswd -cB /etc/nginx/qaztrail-admin.htpasswd admin || { echo "Password creation failed"; exit 1; }
     chown root:www-data /etc/nginx/qaztrail-admin.htpasswd
     chmod 640 /etc/nginx/qaztrail-admin.htpasswd
 fi

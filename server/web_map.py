@@ -89,3 +89,54 @@ def status():
         "satellite_bytes":sum(p["size_bytes"] for p in records),
         "address_ready":(ROOT/"maps/addresses-v2/kazakhstan_addresses.sqlite").is_file(),
         "valhalla_ready":(ROOT/"maps/valhalla/valhalla_tiles.tar").is_file()}
+
+# Local routing only. No public routing provider fallback.
+@router.get("/v1/web/route")
+def route(points: str = Query(min_length=3, max_length=500),
+          mode: str = Query("auto", pattern="^(auto|pedestrian|bicycle)$")):
+    import math
+    import urllib.request
+    import urllib.error
+    try:
+        locations = []
+        for pair in points.split(";"):
+            lat, lon = map(float, pair.split(","))
+            if not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError()
+            locations.append({"lat":lat,"lon":lon})
+        if not 2 <= len(locations) <= 8:
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422,"Invalid route points")
+    payload = json.dumps({"locations":locations,"costing":mode,"units":"kilometers","alternates":2 if len(locations)==2 else 0,"shape_format":"polyline6"}).encode()
+    req = urllib.request.Request("http://127.0.0.1:8002/route",data=payload,headers={"Content-Type":"application/json"})
+    try:
+        with urllib.request.urlopen(req,timeout=15) as res:
+            raw=res.read(4_000_001)
+        if len(raw)>4_000_000: raise ValueError()
+        data=json.loads(raw)
+        if not isinstance(data.get("trip"),dict): raise ValueError()
+        return data
+    except urllib.error.HTTPError as e:
+        if 400 <= e.code < 500: raise HTTPException(422,"No routable path for selected points")
+        raise HTTPException(503,"Routing engine unavailable")
+    except (OSError,ValueError):
+        raise HTTPException(503,"Routing engine unavailable")
+
+@router.get("/v1/web/labels")
+def labels(west:float=Query(ge=-180,le=180),south:float=Query(ge=-90,le=90),
+           east:float=Query(ge=-180,le=180),north:float=Query(ge=-90,le=90)):
+    # Real OSM address-index place labels, not fabricated road geometry.
+    if not west<east or not south<north or east-west>4 or north-south>4:
+        raise HTTPException(422,"Zoom in")
+    path=ROOT/"maps/addresses-v2/kazakhstan_addresses.sqlite"
+    if not path.is_file(): raise HTTPException(503,"Address index unavailable")
+    try:
+        with connection(path) as db:
+            end=time.monotonic()+0.8
+            db.set_progress_handler(lambda:int(time.monotonic()>end),10000)
+            columns={r[1] for r in db.execute("PRAGMA table_info(addresses)")}
+            if "kind" not in columns: return {"available":False,"items":[]}
+            rows=db.execute("SELECT name,lat,lon FROM addresses WHERE kind='place' AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT 120",(south,north,west,east)).fetchall()
+        return {"available":True,"items":[{"name":r[0],"lat":r[1],"lon":r[2]} for r in rows]}
+    except sqlite3.Error: raise HTTPException(503,"Labels unavailable")

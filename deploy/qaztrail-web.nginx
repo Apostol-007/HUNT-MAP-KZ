@@ -1,6 +1,7 @@
 # QAZ TRAIL only. Existing Let's Encrypt SAN certificate.
 limit_req_zone $binary_remote_addr zone=qazsearch:1m rate=3r/s;
 limit_req_zone $binary_remote_addr zone=qaztiles:2m rate=20r/s;
+limit_req_zone $binary_remote_addr zone=qazroute:1m rate=6r/m;
 server {
  listen 80;
  server_name qaztrail.kz www.qaztrail.kz api.qaztrail.kz maps.qaztrail.kz admin.qaztrail.kz download.qaztrail.kz;
@@ -17,6 +18,10 @@ server {
  location = /v1/web/search { access_log off; limit_req zone=qazsearch burst=5 nodelay; proxy_pass http://127.0.0.1:18765; }
  location /v1/web/satellite/ { access_log off; limit_req zone=qaztiles burst=40 nodelay; proxy_pass http://127.0.0.1:18765; }
  location = /v1/web/coverage { proxy_pass http://127.0.0.1:18765; }
+ location = /v1/web/labels { access_log off; limit_req zone=qazsearch burst=5 nodelay; proxy_pass http://127.0.0.1:18765; }
+ location = /v1/web/route { access_log off; limit_req zone=qazroute burst=2 nodelay; proxy_read_timeout 20s; proxy_pass http://127.0.0.1:18765; }
+ location /v1/grounds/ { proxy_pass http://127.0.0.1:18765; }
+ location = /v1/catalog/grounds { proxy_pass http://127.0.0.1:18765; }
 }
 server {
  listen 443 ssl;
@@ -38,6 +43,7 @@ server {
  access_log off;
  location = /health { proxy_pass http://127.0.0.1:18765; }
  location = /v1/weather/grid { return 403; }
+ location /v1/web/ { return 404; }
  location /v1/ { limit_except GET { deny all; } proxy_pass http://127.0.0.1:18765; }
  location / { return 404; }
 }
