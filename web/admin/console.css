@@ -2,3 +2,5 @@
 #checks{display:block;white-space:pre-wrap;margin:12px 0;color:var(--muted)}#inventoryState{margin:12px 0}
 
 .live-detail{font-size:11px;margin-top:3px}progress{transition:accent-color .2s}.pill.ok{font-variant-numeric:tabular-nums}
+
+#adminMap{height:420px;min-height:240px;background:#263347;border:1px solid var(--line);border-radius:8px}.plan-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}.plan-grid label{display:grid;gap:4px;color:var(--muted);font-size:12px}.plan-grid input{width:100%}#coverageInfo,#planStatus{margin:10px 0}@media(max-width:700px){#adminMap{height:300px}.plan-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

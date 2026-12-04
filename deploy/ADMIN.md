@@ -8,3 +8,6 @@ Authenticated /ops/v2/metrics reads procfs and disk only. Visible browser polls 
 
 ## 5.0 release uploads
 IPA-only resumable upload, 4 MiB chunks, maximum 2 GiB, 8 active sessions, 10 GiB disk reserve. Operator supplies expected SHA-256; validates archive metadata without extraction, publishes with an atomic hard link and no overwrite. Explicit confirmation, staged discard only. Writes restricted to release and dedicated staging directories. Existing file names never replaced. Checksums do not verify Apple signature or provenance. Admin audit events go to API journal. Published package/map management remains separate.
+
+## 5.1 satellite operations
+Interactive Leaflet coverage map, published package selection, bounded SHA-256/SQLite/tile-count verification, next-run bbox and limit configuration. Current generator is not stopped by saving a plan or updating the console. Persistent builder reads validated plan on next launch. Target region is a rectangle, not national border. No deletion or replacement of published maps. Map background uses online OSM tiles.

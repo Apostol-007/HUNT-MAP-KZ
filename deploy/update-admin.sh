@@ -14,6 +14,11 @@ cp -a "$conf" "$backup/nginx"
 cp -a /opt/qaz-trail/app/server "$backup/server"
 cp -a /var/www/qaztrail-admin "$backup/admin"
 install -m 0644 "$src/tools/build_satellite.py" /opt/qaz-trail/build_satellite.py
+install -o root -g root -m 0644 "$src/deploy/run_satellite_plan.py" /opt/qaz-trail/run_satellite_plan.py
+install -d -m 0755 /var/www/qaztrail-admin/vendor
+for f in leaflet.js leaflet.css; do
+ if [[ -s /var/www/qaztrail/vendor/$f ]]; then install -m 0644 /var/www/qaztrail/vendor/$f /var/www/qaztrail-admin/vendor/$f; else curl -fsSL --retry 3 "https://unpkg.com/leaflet@1.9.4/dist/$f" -o /var/www/qaztrail-admin/vendor/$f; fi
+done
 install -o root -g root -m 0755 "$src/deploy/qaz-satellite-control" /usr/local/sbin/qaz-satellite-control
 install -m 0644 "$src/deploy/qaz-satellite-builder.service" /etc/systemd/system/qaz-satellite-builder.service
 install -m 0644 "$src/deploy/admin_broker.py" /opt/qaz-trail/admin_broker.py

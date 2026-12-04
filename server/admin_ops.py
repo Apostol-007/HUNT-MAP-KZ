@@ -166,3 +166,68 @@ def ground_inventory(request:Request):
     records=json.loads(path.read_text())
     if not isinstance(records,list): raise HTTPException(503,"Invalid grounds catalog")
     return {"items":[{"id":str(x.get("ground_id","")),"name":str(x.get("name",""))} for x in records[:1000] if isinstance(x,dict)]}
+
+# Package verification is read-only and serialised to protect the small VPS.
+import hashlib
+import sqlite3
+import threading
+from contextlib import closing
+from pydantic import BaseModel, Field
+
+verify_lock=threading.Lock()
+PLAN = ROOT/"staging/admin-uploads/satellite-plan.json"
+
+@router.get("/satellite/coverage")
+def satellite_coverage(request:Request):
+    private(request)
+    return {"packages":catalog(),"bounds":[46,40,88,56]}
+
+@router.get("/satellite/verify/{cell}")
+def verify_cell(cell:str,request:Request):
+    private(request)
+    if not re.fullmatch(r"[NS][0-9]{2}[EW][0-9]{3}",cell): raise HTTPException(404,"Unknown cell")
+    row=next((r for r in catalog() if r["id"]==cell),None)
+    if row is None: raise HTTPException(404,"Cell not published")
+    p=ROOT/"maps/satellite"/(cell+".mbtiles")
+    if not p.is_file() or p.is_symlink(): raise HTTPException(409,"Package missing")
+    if p.stat().st_size!=row["size_bytes"]: raise HTTPException(409,"Size mismatch")
+    if p.stat().st_size>256*1024**2: raise HTTPException(422,"Package exceeds interactive check limit")
+    if not verify_lock.acquire(blocking=False): raise HTTPException(409,"Verification already running")
+    try:
+        with p.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+        with closing(sqlite3.connect(p.as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
+            end=time.monotonic()+5
+            db.set_progress_handler(lambda:int(time.monotonic()>end),10000)
+            check=db.execute("PRAGMA quick_check").fetchall()==[("ok",)]
+            levels=db.execute("SELECT zoom_level,count(*) FROM tiles GROUP BY zoom_level ORDER BY zoom_level").fetchall()
+        return {"id":cell,"sha256":digest,"checksum_ok":digest==row.get("sha256"),"sqlite_ok":check,"levels":levels,"tile_count_ok":sum(n for z,n in levels)==row.get("tiles"),"zoom_ok":[z for z,n in levels]==list(range(8,14))}
+    except (sqlite3.Error,OSError): raise HTTPException(503,"Package verification failed or timed out")
+    finally: verify_lock.release()
+
+class SatellitePlan(BaseModel):
+    west:float=Field(ge=46,le=88)
+    south:float=Field(ge=40,le=56)
+    east:float=Field(ge=46,le=88)
+    north:float=Field(ge=40,le=56)
+    limit:int=Field(default=0,ge=0,le=672)
+
+@router.get("/satellite/plan")
+def get_plan(request:Request):
+    private(request)
+    return json.loads(PLAN.read_text()) if PLAN.is_file() else {"west":46,"south":40,"east":88,"north":56,"limit":0}
+
+@router.post("/satellite/plan")
+def set_plan(plan:SatellitePlan,request:Request):
+    private(request,True)
+    if not plan.west<plan.east or not plan.south<plan.north: raise HTTPException(422,"Invalid bounds")
+    import tempfile
+    if not PLAN.parent.is_dir(): raise HTTPException(503,"Plan storage not configured")
+    with tempfile.NamedTemporaryFile(mode="w",dir=PLAN.parent,delete=False) as f:
+        temp=Path(f.name)
+        json.dump(plan.model_dump(),f)
+        f.flush()
+        os.fsync(f.fileno())
+    try: os.replace(temp,PLAN)
+    finally: temp.unlink(missing_ok=True)
+    print(json.dumps({"event":"satellite_plan","user":request.headers["x-qaz-user"],"plan":plan.model_dump()}),flush=True)
+    return {"saved":True,"applies":"next_start"}
