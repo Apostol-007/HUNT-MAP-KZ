@@ -151,6 +151,7 @@ struct LocalData: Codable {
     private var groundWasInside = false
     private var groundOutsideCount = 0
     private var lastFix: CLLocation?
+    private var gpsContinuity = GPSContinuityFilter()
     private var newSegment = true
     @Published private(set) var recoveredSession = false
     private var documentURL:URL {
@@ -472,7 +473,7 @@ struct LocalData: Codable {
                   fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
                   fieldFixTime.map({ fix.timestamp > $0 }) ?? true else { continue }
             let p = GeoPoint(fix.coordinate.latitude, fix.coordinate.longitude)
-            guard p.valid else { continue }
+            guard gpsContinuity.accept(GPSFix(position: p, accuracyMeters: fix.horizontalAccuracy, timestamp: fix.timestamp)) else { continue }
             processLocationFix(fix, position: p)
         }
     }
