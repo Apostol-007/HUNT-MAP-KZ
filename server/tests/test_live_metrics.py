@@ -2,7 +2,8 @@ from fastapi.testclient import TestClient
 from server.app import app
 from server import admin_ops
 
-def test_metrics_is_private_and_lightweight(monkeypatch):
+def test_metrics_is_private_and_lightweight(monkeypatch, tmp_path):
+    monkeypatch.setattr(admin_ops,"ROOT",tmp_path)
     def forbidden(*args,**kwargs):
         raise AssertionError("metrics must not scan catalog or invoke systemctl")
     monkeypatch.setattr(admin_ops,"catalog",forbidden)
