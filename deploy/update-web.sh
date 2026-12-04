@@ -29,6 +29,10 @@ for f in marker-icon.png marker-icon-2x.png marker-shadow.png; do
   install -m 644 "$backup/$f" /var/www/qaztrail/vendor/images/
 done
 install -m 644 "$backup"/leaflet.{js,css} /var/www/qaztrail/vendor/
+for f in maplibre-gl.js maplibre-gl.css; do
+ curl -fsSL --retry 3 "https://unpkg.com/maplibre-gl@4.7.1/dist/$f" -o "$backup/$f"
+ install -m 644 "$backup/$f" /var/www/qaztrail/vendor/
+done
 install -m 644 "$src"/web/site/* /var/www/qaztrail/
 install -m 644 "$src"/web/admin/* /var/www/qaztrail-admin/
 install -m 644 "$src/web/site/style.css" /var/www/qaztrail-admin/
