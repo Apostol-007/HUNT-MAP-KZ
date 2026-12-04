@@ -151,6 +151,7 @@ struct LocalData: Codable {
     private var groundWasInside = false
     private var groundOutsideCount = 0
     private var lastFix: CLLocation?
+    private var gpsContinuity = GPSContinuityFilter()
     private var newSegment = true
     @Published private(set) var recoveredSession = false
     private var documentURL:URL {
@@ -462,12 +463,26 @@ struct LocalData: Codable {
         persist()
     }
     func locationManager(_ manager:CLLocationManager,didUpdateLocations locations:[CLLocation]) {
-        guard let fix=locations.last,
-              fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
-              Date().timeIntervalSince(fix.timestamp) >= -5,
-              Date().timeIntervalSince(fix.timestamp) < 30 else {return}
-        let p=GeoPoint(fix.coordinate.latitude,fix.coordinate.longitude)
-        guard p.valid else {return}
+        let now = Date()
+        // CoreLocation may deliver several fixes at once, especially in background.
+        // Process usable samples chronologically instead of discarding the batch.
+        for fix in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
+            let age = now.timeIntervalSince(fix.timestamp)
+            guard age.isFinite, age >= -5, age < 30,
+                  fix.horizontalAccuracy.isFinite,
+                  fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
+                  fieldFixTime.map({ fix.timestamp > $0 }) ?? true else { continue }
+            let p = GeoPoint(fix.coordinate.latitude, fix.coordinate.longitude)
+            guard gpsContinuity.accept(GPSFix(position: p, accuracyMeters: fix.horizontalAccuracy, timestamp: fix.timestamp)) else { continue }
+            if gpsContinuity.reacquired {
+                newSegment = true
+                lastFix = nil
+            }
+            processLocationFix(fix, position: p)
+        }
+    }
+
+    private func processLocationFix(_ fix: CLLocation, position p: GeoPoint) {
         coordinate=p;accuracy=fix.horizontalAccuracy
         fieldFixTime = fix.timestamp
         fieldSpeed = fix.speed >= 0 && fix.speed.isFinite ? fix.speed * 3.6 : nil

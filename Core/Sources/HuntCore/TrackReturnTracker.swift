@@ -36,9 +36,14 @@ public struct TrackReturnTracker {
     }
     public mutating func update(position: GeoPoint, accuracy: Double, timestamp: Date) -> Result {
         guard position.valid, accuracy.isFinite, accuracy >= 0, accuracy <= 50,
+              timestamp.timeIntervalSinceReferenceDate.isFinite,
               lastTime.map({ timestamp > $0 }) ?? true else { return result }
         let elapsed = lastTime.map { timestamp.timeIntervalSince($0) } ?? 0
         let observed = lastPosition.map { GeoMath.meters($0, position) } ?? 0
+        if elapsed > 30 {
+            outside = 0
+            arrivals = 0
+        }
         lastTime = timestamp
         lastPosition = position
         let total = cumulative.last ?? 0
@@ -47,6 +52,7 @@ public struct TrackReturnTracker {
         let budget = elapsed > 0 && elapsed <= 30 ? min(observed + 15, elapsed * 4 + 15) : 15
         let limit = min(total, progress + budget)
         var bestDistance = Double.infinity
+        var corridorDistance = Double.infinity
         var bestProgress = progress
         var bestSegment = segment
         var i = segment
@@ -56,6 +62,8 @@ public struct TrackReturnTracker {
             let projected = project(position, onto: points[i], points[i+1])
             let fractionLimit = length > 0 ? max(0, min(1, (limit-cumulative[i])/length)) : 0
             let fraction = min(projected, fractionLimit)
+            // Cross-track distance must not be inflated by the progress speed cap.
+            corridorDistance = min(corridorDistance, GeoMath.meters(position, interpolate(points[i], points[i+1], projected)))
             let candidate = interpolate(points[i], points[i+1], fraction)
             let distance = GeoMath.meters(position, candidate)
             let along = cumulative[i] + length * fraction
@@ -70,23 +78,26 @@ public struct TrackReturnTracker {
             progress = bestProgress
             segment = bestSegment
         }
-        let certainDistance = max(0, bestDistance - accuracy)
+        let certainDistance = max(0, corridorDistance - accuracy)
         if certainDistance > 50 { outside += 1 } else { outside = 0 }
         let nearEnd = total - progress <= 15
         let endDistance = GeoMath.meters(position, points[points.count-1])
         if nearEnd && accuracy <= 10 && endDistance <= 15 { arrivals += 1 } else { arrivals = 0 }
         let status: Status = arrivals >= 3 ? .arrived : outside >= 3 ? .offTrack : certainDistance > 30 ? .approachingDeviation : .following
-        result = Result(remaining: max(0,total-progress), deviation: bestDistance.isFinite ? bestDistance : nil, status: status)
+        result = Result(remaining: max(0,total-progress), deviation: corridorDistance.isFinite ? corridorDistance : nil, status: status)
         return result
     }
     private func project(_ p: GeoPoint, onto a: GeoPoint, _ b: GeoPoint) -> Double {
         let k = cos(a.latitude * .pi / 180)
-        let dx = (b.longitude-a.longitude)*k, dy = b.latitude-a.latitude
-        let px = (p.longitude-a.longitude)*k, py = p.latitude-a.latitude
+        let dx = (GeoMath.unwrap(b.longitude, around: a.longitude)-a.longitude)*k, dy = b.latitude-a.latitude
+        let px = (GeoMath.unwrap(p.longitude, around: a.longitude)-a.longitude)*k, py = p.latitude-a.latitude
         let denominator = dx*dx+dy*dy
         return denominator > 0 ? max(0,min(1,(px*dx+py*dy)/denominator)) : 0
     }
     private func interpolate(_ a: GeoPoint,_ b: GeoPoint,_ f: Double) -> GeoPoint {
-        GeoPoint(a.latitude+(b.latitude-a.latitude)*f,a.longitude+(b.longitude-a.longitude)*f)
+        var longitude = a.longitude + (GeoMath.unwrap(b.longitude, around: a.longitude)-a.longitude)*f
+        if longitude > 180 { longitude -= 360 }
+        if longitude < -180 { longitude += 360 }
+        return GeoPoint(a.latitude+(b.latitude-a.latitude)*f, longitude)
     }
 }
