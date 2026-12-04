@@ -254,3 +254,12 @@ async def weather_grid(bbox: str = Query(..., min_length=7, max_length=100),
         raise HTTPException(422, str(error)) from error
     except Exception:
         raise HTTPException(503, 'Weather provider unavailable')
+
+
+from server.monitoring import router as monitoring_router
+app.include_router(monitoring_router)
+
+from fastapi.staticfiles import StaticFiles
+admin_dir = ROOT.parent / "web" / "admin"
+if admin_dir.is_dir():
+    app.mount("/admin", StaticFiles(directory=admin_dir, html=True), name="monitoring-admin")
