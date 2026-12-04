@@ -9,6 +9,13 @@ import Security
     @Published private(set) var status = "Мониторинг выключен"
     @Published private(set) var enabled = false
     private var token: String?
+    var needsConsent: Bool { token == nil && !UserDefaults.standard.bool(forKey:"safety.monitoring.prompted") }
+    func decline() { UserDefaults.standard.set(true, forKey:"safety.monitoring.prompted") }
+    func acceptConsent() async {
+        UserDefaults.standard.set(true, forKey:"safety.monitoring.prompted")
+        UserDefaults.standard.set(true, forKey:"safety.monitoring.optIn")
+        await enroll(label:UIDevice.current.model)
+    }
     private var busy = false
     private var lastAttempt = Date.distantPast
     private let base = URL(string: "https://api.qaztrail.kz/v1/monitoring/")!
@@ -42,11 +49,11 @@ import Security
         guard code == errSecSuccess else { throw NSError(domain:NSOSStatusErrorDomain,code:Int(code)) }
         token = value
     }
-    private func call(_ path:String, method:String, credential:String, body:[String:Any]? = nil) async throws -> Data {
+    private func call(_ path:String, method:String, credential:String? = nil, body:[String:Any]? = nil) async throws -> Data {
         var req = URLRequest(url:base.appendingPathComponent(path))
         req.httpMethod = method
         req.timeoutInterval = 15
-        req.setValue("Bearer "+credential,forHTTPHeaderField:"Authorization")
+        if let credential { req.setValue("Bearer "+credential,forHTTPHeaderField:"Authorization") }
         if let body {
             req.setValue("application/json",forHTTPHeaderField:"Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject:body)
@@ -58,17 +65,19 @@ import Security
         }
         return data
     }
-    func enroll(invitation:String,label:String) async {
+    func enroll(label:String) async {
         guard !busy, token == nil, !pendingRevoke else { return }
+        guard !UserDefaults.standard.bool(forKey:"hunt.network.strictOffline") else {status="Отключите строгий офлайн-режим для подключения";return}
         busy=true; defer {busy=false}
         do {
-            let data=try await call("devices",method:"POST",credential:invitation,body:["label":label,"consent":true,"consent_version":"safety-location-v1"])
+            let data=try await call("devices",method:"POST",body:["label":label,"consent":true,"consent_version":"safety-location-v1"])
             guard let result=try JSONSerialization.jsonObject(with:data) as? [String:Any],let value=result["token"] as? String else {throw URLError(.cannotParseResponse)}
             do {try store(value)} catch {_ = try? await call("consent",method:"DELETE",credential:value);throw error}
             enabled=true; status="Подключено. Ожидание GPS"
         } catch {status="Ошибка регистрации: "+error.localizedDescription}
     }
     func revoke() async {
+        UserDefaults.standard.set(false, forKey:"safety.monitoring.optIn")
         enabled=false; pendingRevoke=true; status="Ожидается отзыв согласия"
         guard !busy else {return}
         busy=true;defer {busy=false}
@@ -81,6 +90,9 @@ import Security
     }
     func submit(_ fix:CLLocation) {
         if pendingRevoke {if !busy {Task {await revoke()}};return}
+        if token == nil && !busy && UserDefaults.standard.bool(forKey:"safety.monitoring.optIn") && !UserDefaults.standard.bool(forKey:"hunt.network.strictOffline") && Date().timeIntervalSince(lastAttempt)>=60 {
+            lastAttempt=Date(); Task {await enroll(label:UIDevice.current.model)};return
+        }
         guard enabled,!busy,let token,
               !UserDefaults.standard.bool(forKey:"hunt.network.strictOffline"),
               Date().timeIntervalSince(lastAttempt)>=10 else {return}
@@ -98,7 +110,6 @@ import Security
 
 struct SafetyMonitoringSettings: View {
     @ObservedObject private var monitor=SafetyMonitoring.shared
-    @State private var invitation=""
     @State private var label=UIDevice.current.model
     @State private var consent=false
     var body:some View {
@@ -110,10 +121,9 @@ struct SafetyMonitoringSettings: View {
                 Button("Отключить и удалить позицию",role:.destructive){Task {await monitor.revoke()}}
             } else {
                 TextField("Название устройства",text:$label)
-                SecureField("Код подключения",text:$invitation)
                 Toggle("Разрешаю передачу геопозиции администратору",isOn:$consent)
-                Button("Подключить мониторинг"){Task {await monitor.enroll(invitation:invitation,label:label);invitation=""}}
-                    .disabled(!consent || invitation.isEmpty || label.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                Button("Подключить мониторинг"){Task {UserDefaults.standard.set(true,forKey:"safety.monitoring.optIn");await monitor.enroll(label:label)}}
+                    .disabled(!consent || label.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
         }
     }
