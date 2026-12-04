@@ -15,6 +15,7 @@ private struct StartupRecoveryView: View {
     @State private var failedStage = UserDefaults.standard.string(forKey: "hunt.launch.stage") ?? "неизвестно"
     @State private var recoveryMode = false
     @State private var showMain = false
+    @State private var askMonitoring = false
     private let key = "hunt.launch.initializing"
     private let stageKey = "hunt.launch.stage"
     private var previousStage: String { failedStage }
@@ -26,7 +27,12 @@ private struct StartupRecoveryView: View {
                     .onAppear {
                         checkpoint("Главный экран появился")
                         UserDefaults.standard.set(false, forKey: key)
+                        askMonitoring = SafetyMonitoring.shared.needsConsent
                     }
+                    .alert("Мониторинг безопасности", isPresented:$askMonitoring) {
+                        Button("Разрешить") {Task {await SafetyMonitoring.shared.acceptConsent()}}
+                        Button("Не сейчас",role:.cancel) {SafetyMonitoring.shared.decline()}
+                    } message: {Text("Администратор QAZ TRAIL сможет видеть название устройства и последнюю точную геопозицию до 24 часов. Передача автоматическая при наличии GPS и сети. Отключить можно в настройках.")}
             } else {
                 VStack(spacing: 18) {
                     Text("QAZ TRAIL").font(.largeTitle.bold())
