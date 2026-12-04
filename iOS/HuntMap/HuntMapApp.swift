@@ -29,10 +29,10 @@ private struct StartupRecoveryView: View {
                         UserDefaults.standard.set(false, forKey: key)
                         askMonitoring = SafetyMonitoring.shared.needsConsent
                     }
-                    .alert("Мониторинг безопасности", isPresented:$askMonitoring) {
-                        Button("Разрешить") {Task {await SafetyMonitoring.shared.acceptConsent()}}
-                        Button("Не сейчас",role:.cancel) {SafetyMonitoring.shared.decline()}
-                    } message: {Text("Администратор QAZ TRAIL сможет видеть название устройства и последнюю точную геопозицию до 24 часов. Передача автоматическая при наличии GPS и сети. Отключить можно в настройках.")}
+                    .alert("Разрешаете использование GPS-данных QAZ TRAIL?", isPresented:$askMonitoring) {
+                        Button("Разрешаю") {Task {await SafetyMonitoring.shared.acceptConsent()}}
+                        Button("Не разрешаю",role:.cancel) {SafetyMonitoring.shared.decline()}
+                    }
             } else {
                 VStack(spacing: 18) {
                     Text("QAZ TRAIL").font(.largeTitle.bold())
