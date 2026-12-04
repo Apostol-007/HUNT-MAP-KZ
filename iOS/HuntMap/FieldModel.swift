@@ -474,6 +474,10 @@ struct LocalData: Codable {
                   fieldFixTime.map({ fix.timestamp > $0 }) ?? true else { continue }
             let p = GeoPoint(fix.coordinate.latitude, fix.coordinate.longitude)
             guard gpsContinuity.accept(GPSFix(position: p, accuracyMeters: fix.horizontalAccuracy, timestamp: fix.timestamp)) else { continue }
+            if gpsContinuity.reacquired {
+                newSegment = true
+                lastFix = nil
+            }
             processLocationFix(fix, position: p)
         }
     }
