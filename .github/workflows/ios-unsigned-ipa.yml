@@ -4,28 +4,26 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'IPA only or full verification'
+        description: 'Fast development IPA, optimized Release IPA, or full verification'
         type: choice
-        options: [ipa, full]
-        default: ipa
+        options: [fast, ipa, full]
+        default: fast
       runner:
         description: 'macOS runner architecture'
         type: choice
-        options: [macos-15-intel, macos-15, macos-26-intel, macos-26]
-        default: macos-15-intel
+        options: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+        default: macos-15
   pull_request:
     paths:
       - 'iOS/**'
       - 'Core/**'
-      - 'server/**'
       - 'scripts/**'
       - '.github/workflows/ios-unsigned-ipa.yml'
   push:
-    branches: [main]
+    branches: [main, ci/startup-stability-5.21.3]
     paths:
       - 'iOS/**'
       - 'Core/**'
-      - 'server/**'
       - 'scripts/**'
       - 'tools/prepare_protomaps_grid.py'
       - '.github/workflows/ios-unsigned-ipa.yml'
@@ -61,12 +59,19 @@ jobs:
 
   ios:
     name: Compile iOS and package unsigned IPA
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 60
+    env:
+      BUILD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'fast' && 'fast' || 'release' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Identify Xcode and SDK
+        id: toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          echo "id=$( { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-version; } | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "Mode: $BUILD_MODE" >> "$GITHUB_STEP_SUMMARY"
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
       - name: Generate Xcode project
@@ -76,20 +81,40 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/HuntPackages
-          key: hunt-spm-device-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('iOS/project.yml', 'Core/Package.swift') }}
+          key: hunt-spm-device-v2-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('iOS/project.yml', 'Core/Package.swift') }}
           restore-keys: |
-            hunt-spm-device-v1-${{ runner.os }}-${{ runner.arch }}-
+            hunt-spm-device-v2-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-
+      # Cache intermediates only, never the app bundle or generated Info.plist.
+      # Opt-in only: intermediates may contain build settings. Enable only if no sensitive values are injected.
+      - name: Restore incremental Xcode intermediates
+        if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'main' || github.ref_name == 'ci/startup-stability-5.21.3') && vars.HUNT_ENABLE_BUILD_CACHE == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/HuntBuild/Build/Intermediates.noindex
+            ${{ runner.temp }}/HuntBuild/ModuleCache.noindex
+          key: hunt-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-${{ env.BUILD_MODE }}-${{ hashFiles('iOS/project.yml', 'Core/Package.swift', '**/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            hunt-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-${{ env.BUILD_MODE }}-${{ hashFiles('iOS/project.yml', 'Core/Package.swift', '**/Package.resolved') }}-
       - name: Build for physical iPhone without signing
         working-directory: iOS
         env:
           HUNT_OFFLINE_STYLE_URL: ${{ vars.HUNT_OFFLINE_STYLE_URL }}
           MAPTILER_API_KEY: ${{ secrets.MAPTILER_API_KEY }}
         run: |
-          set -o pipefail
+          set -euo pipefail
+          START=$(date +%s)
+          EXTRA=()
+          if [[ "$BUILD_MODE" == fast ]]; then
+            EXTRA+=(SWIFT_OPTIMIZATION_LEVEL=-Onone SWIFT_COMPILATION_MODE=incremental GCC_OPTIMIZATION_LEVEL=0 DEBUG_INFORMATION_FORMAT=dwarf)
+          fi
+          trap 'echo "Compile: $(( $(date +%s) - START )) s" >> "$GITHUB_STEP_SUMMARY"' EXIT
           xcodebuild \
             -project HuntMapKZ.xcodeproj \
             -scheme HuntMapKZ \
             -configuration Release \
+            -showBuildTimingSummary \
+            "${EXTRA[@]}" \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/HuntBuild" \
@@ -103,6 +128,8 @@ jobs:
       - name: Package and inspect IPA
         run: |
           set -euo pipefail
+          START=$(date +%s)
+          trap 'echo "Packaging: $(( $(date +%s) - START )) s" >> "$GITHUB_STEP_SUMMARY"' EXIT
           PRODUCTS="$RUNNER_TEMP/HuntBuild/Build/Products/Release-iphoneos"
           APP="$PRODUCTS/HuntMapKZ.app"
           test -d "$APP" || { echo "Expected .app not found: $APP"; exit 1; }
@@ -132,12 +159,12 @@ jobs:
           OUT="$RUNNER_TEMP/unsigned-output"
           mkdir -p "$OUT/Payload"
           ditto "$APP" "$OUT/Payload/HuntMapKZ.app"
-          (cd "$OUT" && /usr/bin/zip -qry HUNT_MAP_KZ_unsigned.ipa Payload)
+          (cd "$OUT" && /usr/bin/zip -1 -qry HUNT_MAP_KZ_unsigned.ipa Payload)
           /usr/bin/unzip -t "$OUT/HUNT_MAP_KZ_unsigned.ipa" | tail -1
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: HUNT_MAP_KZ_unsigned_IPA
+          name: HUNT_MAP_KZ_unsigned_IPA_${{ env.BUILD_MODE }}
           path: ${{ runner.temp }}/unsigned-output/HUNT_MAP_KZ_unsigned.ipa
           if-no-files-found: error
           retention-days: 14
@@ -154,7 +181,7 @@ jobs:
   simulator:
     name: iOS simulator smoke tests
     if: github.event_name != 'workflow_dispatch' || inputs.mode == 'full'
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
