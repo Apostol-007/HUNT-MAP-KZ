@@ -16,4 +16,5 @@ done
 install -d -m 0755 "$dest/vendor"
 install -m 0644 "$tmp"/maplibre-gl.* "$dest/vendor/"
 install -m 0644 "$src"/web/site/* "$dest/"
-echo "WEB 3.0 READY; static files only; backup $backup/site"
+install -m 0644 "$src/iOS/HuntMap/HuntGrounds153.geojson" "$dest/grounds-bundled.geojson"
+echo "WEB 4.1 READY; static files only; backup $backup/site"
