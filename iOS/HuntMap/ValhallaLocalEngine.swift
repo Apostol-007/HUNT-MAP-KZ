@@ -266,7 +266,7 @@ enum ValhallaPolyline6 {
         guard !busy else { return }
         busy = true
         defer { busy = false }
-        let catalogURL = URL(string: "https://create.web-works.kz/maps/valhalla/catalog.json")!
+        let catalogURL = URL(string: "https://maps.qaztrail.kz/valhalla/catalog.json")!
         do {
             var request = URLRequest(url: catalogURL)
             request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -330,7 +330,7 @@ enum ValhallaPolyline6 {
             await refresh()
             hostedDownloadStatus = "Навигационная сеть Valhalla установлена из хостинга"
         } catch {
-            AppDiagnosticLog.shared.recordError(subsystem: "Навигация", operation: "Синхронизация Valhalla", error: error, endpoint: "create.web-works.kz/maps/valhalla", usedCache: tilesInstalled)
+            AppDiagnosticLog.shared.recordError(subsystem: "Навигация", operation: "Синхронизация Valhalla", error: error, endpoint: "maps.qaztrail.kz/valhalla", usedCache: tilesInstalled)
             status = "Valhalla: \(error.localizedDescription)"
             hostedDownloadStatus = status
         }

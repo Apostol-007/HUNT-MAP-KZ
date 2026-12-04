@@ -47,4 +47,5 @@ if ! "$src/deploy/check-valhalla.sh"; then
  exit 1
 fi
 systemctl enable qaz-valhalla
+bash "$src/deploy/publish-valhalla-catalog.sh"
 echo "VALHALLA READY: verified local and API routes"
