@@ -73,20 +73,28 @@ def tcp_ready(port):
         with socket.create_connection(("127.0.0.1",port),timeout=.25): return True
     except OSError: return False
 
-@router.get("/overview")
-def overview(request: Request):
-    private(request)
+def read_metrics():
     mem={}
     for line in Path("/proc/meminfo").read_text().splitlines():
         k,v=line.split(":",1)
         if k in ("MemTotal","MemAvailable","SwapTotal","SwapFree"): mem[k]=int(v.split()[0])*1024
     ticks=list(map(int,Path("/proc/stat").read_text().splitlines()[0].split()[1:9]))
     disk=shutil.disk_usage(ROOT)
-    rows=catalog()
     return {"timestamp":time.time(),"hostname":socket.gethostname(),"uptime":float(Path("/proc/uptime").read_text().split()[0]),
             "cores":os.cpu_count(),"cpu_total":sum(ticks),"cpu_idle":ticks[3]+ticks[4],
             "memory":mem,"disk":{"total":disk.total,"used":disk.used,"free":disk.free},
-            "load":os.getloadavg(),"services":[unit_state(s) for s in SERVICES],
+            "load":os.getloadavg()}
+
+@router.get("/metrics")
+def metrics(request: Request):
+    private(request)
+    return JSONResponse(read_metrics(),headers={"Cache-Control":"no-store"})
+
+@router.get("/overview")
+def overview(request: Request):
+    private(request)
+    rows=catalog()
+    return {**read_metrics(),"services":[unit_state(s) for s in SERVICES],
             "satellite":{"count":len(rows),"bytes":sum(int(r.get("size_bytes",0)) for r in rows),"target":671,"target_note":"Прямоугольник исходной задачи ESA, не граница Казахстана"},
             "address":file_status("maps/addresses-v2/kazakhstan_addresses.sqlite"),
             "valhalla":file_status("maps/valhalla/valhalla_tiles.tar"),
