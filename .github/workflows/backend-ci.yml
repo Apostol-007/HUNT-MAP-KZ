@@ -39,18 +39,24 @@ jobs:
 
   browser:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    env:
+      QAZ_BROWSER: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm install --no-save --no-package-lock playwright@1.51.1 maplibre-gl@4.7.1
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
       - run: mkdir -p web/site/vendor && cp node_modules/maplibre-gl/dist/maplibre-gl.{js,css} web/site/vendor/
       - run: node --test web/browser/*.test.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: browser-evidence
+          name: browser-evidence-${{ matrix.engine }}
           path: web/browser/evidence/
           if-no-files-found: ignore
