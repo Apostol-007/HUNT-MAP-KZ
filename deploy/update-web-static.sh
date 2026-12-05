@@ -39,7 +39,7 @@ if [[ ! -f "$dest/regions/catalog.json" ]]; then
     printf '%s\n' '{"schema":"qaz-region-catalog-v1","regions":[]}' > "$dest/regions/catalog.json"
 fi
 # Verify the public HTTPS origin, not merely files on disk.
-for f in index.html sw.js recover.html point-menu.js; do
+for f in index.html sw.js recover.html point-menu.js workspace.css workspace.js marks-ui.js; do
     curl -fsS --max-time 20 -H 'Cache-Control: no-cache' "https://qaztrail.kz/$f?verify=$(date +%s)" -o "$stage/verify"
     cmp "$stage/$f" "$stage/verify" || { echo "PUBLIC FILE MISMATCH: $f; inspect nginx document root/CDN" >&2; exit 1; }
 done
