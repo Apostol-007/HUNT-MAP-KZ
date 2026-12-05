@@ -3,7 +3,7 @@
 const root=document.querySelector(".workspace"),rail=document.querySelector(".map-toolbar"),dock=$("inspectorDock"),panels=[...dock.querySelectorAll(":scope > aside")];
 const links={quickRoute:"routePanel",quickMarks:"marksPanel",quickField:"panel",quickLayers:"panel",quickOffline:"offlineCenter",quickWeather:"weatherPanel",quickPro:"fieldPro",quickAstro:"astroPanel",quickLibrary:"libraryPanel",panelToggle:"panel"};
 // Existing handlers remain authoritative. Enforce one visible inspector after they run.
-function reconcile(preferred){const visible=panels.filter(p=>!p.hidden);if(visible.length>1){const keep=visible.includes(preferred)?preferred:visible.at(-1);for(const p of visible)if(p!==keep){const close=p.querySelector(".panel-head button");if(close)close.click();else p.hidden=true}}for(const [id,p] of Object.entries(links)){const b=$(id);b.dataset.open=String(!$(p).hidden)}dock.hidden=!panels.some(p=>!p.hidden)}
+function reconcile(preferred){const visible=panels.filter(p=>!p.hidden);if(visible.length>1){const keep=visible.includes(preferred)?preferred:visible.at(-1);for(const p of visible)if(p!==keep){const close=p.querySelector(".panel-head button");if(close)close.click();else p.hidden=true}}for(const [id,p] of Object.entries(links)){const b=$(id);b.dataset.open=String(!$(p).hidden)}dock.hidden=!panels.some(p=>!p.hidden);root.classList.toggle("dock-open",!dock.hidden)}
 for(const [id,target] of Object.entries(links))$(id).addEventListener("click",()=>queueMicrotask(()=>reconcile($(target))));
 const observer=new MutationObserver(records=>{const opened=records.filter(r=>!r.target.hidden).at(-1)?.target;reconcile(opened)});
 for(const p of panels)observer.observe(p,{attributes:true,attributeFilter:["hidden"]});
@@ -22,6 +22,6 @@ window.qazInspector={section};
 $("markCreate").onclick=()=>{if(!map||!loaded)return;const c=map.getCenter();window.qazMarks.newAt([c.lng,c.lat])};
 $("quickMarks").addEventListener("click",()=>{if(!$("marksPanel").hidden)section("marksPanel","list")});
 $("quickOffline").addEventListener("click",()=>{if(!$("offlineCenter").hidden)section("offlineCenter","catalog")});
-let frame=0;new ResizeObserver(()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(map)map.resize()})}).observe($("map"));
+let frame=0;function resizeMap(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(map)map.resize()})}if(typeof ResizeObserver==="function")new ResizeObserver(resizeMap).observe($("map"));else{window.addEventListener("resize",resizeMap);new MutationObserver(resizeMap).observe(dock,{attributes:true,attributeFilter:["hidden"]});new MutationObserver(resizeMap).observe(document.body,{attributes:true,attributeFilter:["class"]})}
 reconcile();
 })();
