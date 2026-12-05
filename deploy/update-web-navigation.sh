@@ -37,6 +37,10 @@ nginx -t
 install -m 0644 "$src/server/web_map.py" "$api"
 systemctl restart qaz-trail
 curl -fsS --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:18765/health
+install -d -m 0755 "$dest/regions"
+if [[ ! -f "$dest/regions/catalog.json" ]]; then
+    printf '%s\n' '{"schema":"qaz-region-catalog-v1","regions":[]}' > "$dest/regions/catalog.json"
+fi
 install -d -m 0755 "$dest/legal"
 install -m 0644 "$src"/iOS/HuntMap/LegalDocuments/*.pdf "$dest/legal/"
 python3 "$src/tools/build_legal_index.py" "$src/iOS/HuntMap/LegalDocuments" "$dest/legal/index.json"
