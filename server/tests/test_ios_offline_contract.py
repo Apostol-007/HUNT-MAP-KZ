@@ -193,7 +193,8 @@ def test_valhalla_turn_by_turn_russian_directions():
 def test_user_can_plan_and_follow_without_manual_download_buttons():
     ui = (IOS / "MainView.swift").read_text()
     startup = (IOS / "StartupSync.swift").read_text()
-    assert 'Button("Построить маршрут")' in ui
+    assert 'Button("Маршрут сюда от GPS")' in ui
+    assert 'planRoute(to: point, title: "Точка на карте")' in ui
     assert 'Label(plannedOrigin == nil ? "В путь" : "Маршрут от GPS"' in ui
     assert '.accessibilityIdentifier("route_start_guidance")' in ui
     assert "if plannedOrigin != nil" in ui
