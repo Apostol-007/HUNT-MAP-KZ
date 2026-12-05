@@ -53,7 +53,9 @@ jobs:
       - run: npm install --no-save --no-package-lock playwright@1.51.1 maplibre-gl@4.7.1
       - run: npx playwright install --with-deps ${{ matrix.engine }}
       - run: mkdir -p web/site/vendor && cp node_modules/maplibre-gl/dist/maplibre-gl.{js,css} web/site/vendor/
-      - run: node --test web/browser/*.test.cjs
+      - run: xvfb-run -a node --test web/browser/*.test.cjs
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
