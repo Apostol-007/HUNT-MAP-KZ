@@ -19,7 +19,7 @@ document.getElementById("offlineSave").onclick=async()=>{
  if(!confirm("Скачать "+count+" спутниковых тайлов Z"+z+" для текущей области?"))return;
  let ok=0,fail=0;
  for(let i=x(west);i<=x(east)&&!cancel;i++)for(let j=y(north);j<=y(south)&&!cancel;j++){
- try{const res=await fetch("/v1/web/satellite/"+z+"/"+i+"/"+j,{signal:AbortSignal.timeout(12000)});if(res.status===429)throw Error("rate");if(res.ok&&res.headers.get("content-type")?.startsWith("image/")&&await (await caches.open("qaz-map-data-v1")).match(new URL("/v1/web/satellite/"+z+"/"+i+"/"+j,location.origin).href))ok++;else fail++}catch(e){fail++;if(e.message==="rate")throw Error("Лимит сервера; повторите позже")}
+ try{const res=await fetch("/v1/web/satellite/"+z+"/"+i+"/"+j+"?render=2",{signal:AbortSignal.timeout(12000)});if(res.status===429)throw Error("rate");if(res.ok&&res.headers.get("content-type")?.startsWith("image/")&&await (await caches.open("qaz-map-data-v1")).match(new URL("/v1/web/satellite/"+z+"/"+i+"/"+j+"?render=2",location.origin).href))ok++;else fail++}catch(e){fail++;if(e.message==="rate")throw Error("Лимит сервера; повторите позже")}
  label.textContent="Загрузка: "+(ok+fail)+"/"+count+" · сохранено "+ok;await new Promise(r=>setTimeout(r,100));
  }
  label.textContent=(cancel?"Остановлено":"Завершено")+" · "+ok+" сохранено, "+fail+" недоступно"+(persistent?" · постоянное хранилище":" · браузер может удалить кеш");
