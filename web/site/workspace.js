@@ -1,9 +1,9 @@
 "use strict";
 (()=>{
-const root=document.querySelector(".workspace"),rail=document.querySelector(".map-toolbar"),panels=[...root.querySelectorAll(":scope > aside")];
+const root=document.querySelector(".workspace"),rail=document.querySelector(".map-toolbar"),dock=$("inspectorDock"),panels=[...dock.querySelectorAll(":scope > aside")];
 const links={quickRoute:"routePanel",quickMarks:"marksPanel",quickField:"panel",quickLayers:"panel",quickOffline:"offlineCenter",quickWeather:"weatherPanel",quickPro:"fieldPro",quickAstro:"astroPanel",quickLibrary:"libraryPanel",panelToggle:"panel"};
 // Existing handlers remain authoritative. Enforce one visible inspector after they run.
-function reconcile(preferred){const visible=panels.filter(p=>!p.hidden);if(visible.length>1){const keep=visible.includes(preferred)?preferred:visible.at(-1);for(const p of visible)if(p!==keep){const close=p.querySelector(".panel-head button");if(close)close.click();else p.hidden=true}}for(const [id,p] of Object.entries(links)){const b=$(id);b.dataset.open=String(!$(p).hidden)}}
+function reconcile(preferred){const visible=panels.filter(p=>!p.hidden);if(visible.length>1){const keep=visible.includes(preferred)?preferred:visible.at(-1);for(const p of visible)if(p!==keep){const close=p.querySelector(".panel-head button");if(close)close.click();else p.hidden=true}}for(const [id,p] of Object.entries(links)){const b=$(id);b.dataset.open=String(!$(p).hidden)}dock.hidden=!panels.some(p=>!p.hidden)}
 for(const [id,target] of Object.entries(links))$(id).addEventListener("click",()=>queueMicrotask(()=>reconcile($(target))));
 const observer=new MutationObserver(records=>{const opened=records.filter(r=>!r.target.hidden).at(-1)?.target;reconcile(opened)});
 for(const p of panels)observer.observe(p,{attributes:true,attributeFilter:["hidden"]});
@@ -16,5 +16,12 @@ function baseState(){document.querySelectorAll("[data-base]").forEach(b=>b.setAt
 new MutationObserver(baseState).observe($("standard"),{attributes:true,attributeFilter:["aria-pressed"]});baseState();
 $("workspaceMode").onclick=()=>{const active=document.body.classList.toggle("focus-map");$("workspaceMode").setAttribute("aria-pressed",String(active));$("workspaceMode").textContent=active?"Вернуть инструменты":"На весь экран";hideResults();window.qazPointMenu?.close()};
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){hideResults();window.qazPointMenu?.close();if(document.body.classList.contains("focus-map"))$("workspaceMode").click()}});
+function section(panelId,key){const p=$(panelId),buttons=[...p.querySelectorAll("[data-inspector-tab]")];if(!buttons.some(b=>b.dataset.inspectorTab===key))return;for(const b of buttons)b.setAttribute("aria-pressed",String(b.dataset.inspectorTab===key));for(const v of p.querySelectorAll("[data-inspector-section]"))v.hidden=v.dataset.inspectorSection!==key;p.scrollTop=0}
+for(const p of panels)for(const b of p.querySelectorAll("[data-inspector-tab]"))b.onclick=()=>section(p.id,b.dataset.inspectorTab);
+window.qazInspector={section};
+$("markCreate").onclick=()=>{if(!map||!loaded)return;const c=map.getCenter();window.qazMarks.newAt([c.lng,c.lat])};
+$("quickMarks").addEventListener("click",()=>{if(!$("marksPanel").hidden)section("marksPanel","list")});
+$("quickOffline").addEventListener("click",()=>{if(!$("offlineCenter").hidden)section("offlineCenter","catalog")});
+let frame=0;new ResizeObserver(()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(map)map.resize()})}).observe($("map"));
 reconcile();
 })();
