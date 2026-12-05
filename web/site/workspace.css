@@ -1,0 +1,33 @@
+/* Workspace: one map, one inspector, a compact tool rail. */
+.map-page{--rail:76px;--surface:#14212b;--line:#354652;--accent:#b4ee67}
+.map-page header{height:48px;padding:0 18px;background:#101a23}
+.map-page .workspace{height:calc(100dvh - 48px)}
+.map-page .brand{font-size:16px;letter-spacing:1px}.map-page .release-label{font-size:9px;color:#c0cdd6;background:#263440}
+.map-page .map-toolbar{position:absolute;inset:0 auto 0 0;width:var(--rail);max-width:none;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:2px;padding:8px 5px;overflow:auto;background:#101a23;border:0;border-right:1px solid var(--line);border-radius:0;z-index:9;backdrop-filter:none}
+.map-page .map-toolbar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:54px!important;width:100%;padding:6px 2px;font:600 10px system-ui;color:#b9c9d3;background:transparent;border:1px solid transparent;box-shadow:none;border-radius:8px}
+.map-toolbar button svg,.map-command button svg{width:22px;height:22px;flex:none}
+.map-page .map-toolbar button:hover,.map-page .map-toolbar button[data-open=true],.map-page .map-toolbar button[aria-pressed=true]{background:#2a3c38;border-color:#4f6e56;color:var(--accent)}
+.rail-separator{height:1px;background:var(--line);margin:5px 8px;flex:none}
+.map-command{position:absolute;left:calc(var(--rail) + 12px);top:12px;z-index:8;display:flex;align-items:center;gap:8px;max-width:calc(100% - var(--rail) - 65px);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:7px;box-shadow:0 4px 16px #0004}
+.map-command form{flex:1;min-width:160px;width:min(330px,28vw)}.map-command input{background:#1d2c38;border:1px solid var(--line);height:38px;font-size:13px}
+.map-command button{display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;font-size:12px;margin:0;padding:8px;color:#e7eff5;background:#263846}
+.map-command #quickLocate[aria-pressed=true],.map-command button[aria-pressed=true]{color:#17271c;background:var(--accent)}
+.base-switch{display:flex;gap:2px;background:#0e1922;border-radius:8px;padding:3px}.base-switch button{background:transparent}
+#commandResults{position:absolute;top:100%;left:0;width:min(420px,100%);max-height:40vh;overflow:auto;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:9px}
+#commandResults button{white-space:normal;width:100%;justify-content:flex-start;text-align:left;margin:4px 0}
+.map-page .workspace>aside:not([hidden]){top:76px;left:calc(var(--rail) + 12px);bottom:48px;max-height:none!important;width:min(400px,calc(100% - var(--rail) - 65px));background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;z-index:7;box-shadow:0 12px 28px #0005}
+.map-page .workspace .panel-head{position:sticky;top:-16px;background:var(--surface);z-index:1;padding:12px 0;margin-top:-12px}
+.map-page .workspace h2{font-size:13px;color:#acbfcd;letter-spacing:.4px;padding-top:10px;border-top:1px solid var(--line)}
+.map-page .workspace>aside input,.map-page .workspace>aside select,.map-page .workspace>aside textarea{background:#1e2e3a;border-color:var(--line)}
+.map-page .workspace .route-panel.picking{bottom:auto;max-height:150px!important}
+.map-page .workspace #mapStatus{left:calc(var(--rail) + 12px);bottom:28px;max-width:calc(100% - var(--rail) - 60px);font-size:11px}
+.map-page .drive-hud{width:270px;right:12px;bottom:48px;background:var(--surface);border:1px solid var(--line);padding:10px;border-radius:10px}
+.map-page .drive-hud .hud-metrics strong{font-size:20px}.map-page .drive-hud .hud-metrics>div:first-child strong{font-size:30px}
+.car-section summary{cursor:pointer;font-size:12px;color:#c7d7e0;padding:8px 0;border-top:1px solid var(--line);margin-top:8px}
+#workspaceMode{position:absolute;z-index:8;right:12px;top:130px;background:var(--surface);color:#edf3f8;border:1px solid var(--line);font-size:11px}
+.map-page .nav-hud{left:calc(var(--rail) + 12px);top:76px}
+.map-page.focus-map .map-toolbar,.map-page.focus-map .map-command,.map-page.focus-map .drive-hud,.map-page.focus-map .workspace>aside,.map-page.focus-map #mapStatus{display:none!important}
+.map-page.focus-map #workspaceMode{background:var(--accent);color:#17271c}
+.map-page .route-panel #routeSummary{background:#203b34;color:var(--accent);padding:16px;border-radius:10px;margin:10px 0}
+.map-page .route-panel #navStart:not(:disabled){background:var(--accent);color:#17271c;font-size:16px;flex-basis:100%}
+@media(max-width:740px){.map-page{--rail:0px}.map-page .map-toolbar{inset:auto 0 0 0;width:100%;height:66px;flex-direction:row;align-items:center;border:0;border-top:1px solid var(--line);padding:4px;overflow-x:auto;overflow-y:hidden}.map-page .map-toolbar button{width:65px;flex:0 0 65px}.rail-separator{display:none}.map-command{left:8px;right:48px;top:8px;max-width:none;flex-wrap:wrap;gap:5px;padding:5px}.map-command form{width:auto;min-width:100px}.map-command #quickLocate span{display:none}.base-switch{flex:1}.base-switch button{flex:1}.map-page .workspace>aside:not([hidden]){top:auto;bottom:74px;left:8px;right:8px;width:auto;max-height:60%!important}.map-page .workspace .route-panel.picking{bottom:74px;max-height:140px!important}.map-page .drive-hud{bottom:76px;width:210px;right:8px;left:auto}.map-page .workspace #mapStatus{left:8px;bottom:76px;max-width:calc(100% - 230px)}.map-page .nav-hud{left:8px;top:108px;width:calc(100% - 65px)}#workspaceMode{top:120px}.map-page header nav{gap:6px}.map-page header .release-update{font-size:10px;padding:5px}}
