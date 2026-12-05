@@ -10,6 +10,7 @@ test -s "$dest/vendor/maplibre-gl.css"
 test -f "$conf"
 test -f "$api"
 nginx -t
+command -v pdftotext >/dev/null || { echo "Install poppler-utils first" >&2; exit 1; }
 for f in "$src"/web/site/*.js; do node --check "$f"; done
 node --test "$src"/web/tests/*.test.cjs
 backup=$(mktemp -d /root/qaz-web-backup.XXXXXX)
@@ -23,6 +24,10 @@ import pathlib, sys
 p=pathlib.Path(sys.argv[1])
 s=p.read_text()
 needle=" location = /v1/web/search {"
+if "location ^~ /v1/wildlife/" not in s and "location /v1/wildlife/" not in s:
+    if s.count(needle)!=1: raise SystemExit("Unexpected nginx configuration")
+    s=s.replace(needle," location ^~ /v1/wildlife/ { limit_except GET { deny all; } proxy_pass http://127.0.0.1:18765; }\n"+needle,1)
+    p.write_text(s)
 if "location = /v1/web/address-region" not in s:
     if s.count(needle)!=1: raise SystemExit("Unexpected nginx configuration")
     s=s.replace(needle," location = /v1/web/address-region { access_log off; limit_req zone=qazroute burst=2 nodelay; proxy_read_timeout 20s; proxy_pass http://127.0.0.1:18765; }\n"+needle,1)
@@ -34,6 +39,7 @@ systemctl restart qaz-trail
 curl -fsS --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:18765/health
 install -d -m 0755 "$dest/legal"
 install -m 0644 "$src"/iOS/HuntMap/LegalDocuments/*.pdf "$dest/legal/"
+python3 "$src/tools/build_legal_index.py" "$src/iOS/HuntMap/LegalDocuments" "$dest/legal/index.json"
 find "$src/web/site" -maxdepth 1 -type f -exec install -m 0644 -t "$dest" {} +
 install -m 0644 "$src/iOS/HuntMap/HuntGrounds153.geojson" "$dest/grounds-bundled.geojson"
 systemctl reload nginx
