@@ -34,7 +34,7 @@ def connection(path):
     return sqlite3.connect(path.resolve().as_uri()+"?mode=ro&immutable=1",uri=True,timeout=1)
 
 @router.get("/v1/web/satellite/{z}/{x}/{y}")
-def satellite(z:int,x:int,y:int):
+def satellite(z:int,x:int,y:int,render:int=1):
     import math
     if not 8<=z<=13 or not 0<=x<2**z or not 0<=y<2**z:
         raise HTTPException(404)
@@ -43,6 +43,10 @@ def satellite(z:int,x:int,y:int):
     east=(x+1)/n*360-180
     north=math.degrees(math.atan(math.sinh(math.pi*(1-2*y/n))))
     south=math.degrees(math.atan(math.sinh(math.pi*(1-2*(y+1)/n))))
+    from contextlib import closing
+    from io import BytesIO
+    from PIL import Image
+    canvas = Image.new("RGBA", (256,256)) if render==2 else None
     # Choose overlapping source cells only, never scan every SQLite archive.
     for row in read_catalog().get("packages",[]):
         if not re.fullmatch(r"[NS][0-9]{2}[EW][0-9]{3}",row["id"]):
@@ -53,12 +57,27 @@ def satellite(z:int,x:int,y:int):
         path=SAT/(row["id"]+".mbtiles")
         if not path.is_file(): continue
         try:
-            with connection(path) as db:
+            with closing(connection(path)) as db:
                 tile=db.execute("SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=? LIMIT 1",(z,x,n-1-y)).fetchone()
             if tile:
-                return Response(tile[0],media_type="image/jpeg",headers={"Cache-Control":"public, max-age=3600"})
+                if canvas is None:
+                    return Response(tile[0],media_type="image/png" if tile[0].startswith(b"\\x89PNG") else "image/jpeg",headers={"Cache-Control":"public, max-age=3600"})
+                try:
+                    with Image.open(BytesIO(tile[0])) as im:
+                        if im.size != (256,256): continue
+                        rgba=im.convert("RGBA")
+                    # Clip each source to its published geographic cell; do not cover neighbours with JPEG padding.
+                    def px(lon): return (lon+180)/360*n*256-x*256
+                    def py(lat): return (1-math.asinh(math.tan(math.radians(max(-85.0511,min(85.0511,lat)))))/math.pi)/2*n*256-y*256
+                    left=max(0,min(256,math.ceil(px(b[0])-.5)));right=max(0,min(256,math.ceil(px(b[2])-.5)))
+                    top=max(0,min(256,math.ceil(py(b[3])-.5)));bottom=max(0,min(256,math.ceil(py(b[1])-.5)))
+                    if right>left and bottom>top: canvas.alpha_composite(rgba.crop((left,top,right,bottom)),(left,top))
+                except (OSError,ValueError): continue
         except sqlite3.Error:
             continue
+    if canvas is not None and canvas.getbbox():
+        out=BytesIO();canvas.save(out,format="PNG",compress_level=3)
+        return Response(out.getvalue(),media_type="image/png",headers={"Cache-Control":"public, max-age=3600"})
     raise HTTPException(404,"No published tile")
 
 @router.get("/v1/web/search")
