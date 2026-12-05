@@ -1,6 +1,6 @@
 "use strict";
-const SHELL="qaz-shell-v5.3",DATA="qaz-map-data-v1",MAX=3500;
-const assets=["/","/index.html","/style.css?v=5.2","/map.js?v=5.3","/field.js?v=3.2","/offline.js?v=4.0","/vendor/maplibre-gl.js","/vendor/maplibre-gl.css","/manifest.webmanifest","/icon.svg","/grounds-bundled.geojson","/route-ui.js?v=5.3","/navigation.js?v=5.3","/weather.js?v=5.1","/weather-motion.js?v=5.1","/offline-routing.js?v=5.3","/routing-worker.js?v=5.3"];
+const SHELL="qaz-shell-v5.4",DATA="qaz-map-data-v1",MAX=3500;
+const assets=["/","/index.html","/style.css?v=5.2","/map.js?v=5.4","/field.js?v=3.2","/offline.js?v=4.0","/vendor/maplibre-gl.js","/vendor/maplibre-gl.css","/manifest.webmanifest","/icon.svg","/grounds-bundled.geojson","/route-ui.js?v=5.3","/navigation.js?v=5.4","/weather.js?v=5.1","/weather-motion.js?v=5.1","/offline-routing.js?v=5.4","/routing-worker.js?v=5.4"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(SHELL).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith("qaz-shell-")&&k!==SHELL)await caches.delete(k);await self.clients.claim()})()));
 function allowed(u){return u.origin===self.location.origin&&(/^\/v1\/web\/(satellite\/|coverage$)|^\/v1\/catalog\/grounds$|^\/v1\/grounds\//.test(u.pathname))||u.protocol==="https:"&&u.hostname==="tiles.openfreemap.org"}
