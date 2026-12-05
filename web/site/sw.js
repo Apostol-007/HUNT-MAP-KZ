@@ -1,6 +1,6 @@
 "use strict";
-const SHELL="qaz-shell-v5.6",DATA="qaz-map-data-v1",MAX=3500;
-const assets=["/","/index.html","/style.css?v=5.2","/map.js?v=5.6","/field.js?v=3.2","/offline.js?v=4.0","/vendor/maplibre-gl.js","/vendor/maplibre-gl.css","/manifest.webmanifest","/icon.svg","/grounds-bundled.geojson","/route-ui.js?v=5.3","/navigation.js?v=5.5","/weather.js?v=5.1","/weather-motion.js?v=5.1","/offline-routing.js?v=5.6","/routing-worker.js?v=5.4","/address-regions.js?v=5.5"];
+const SHELL="qaz-shell-v5.7",DATA="qaz-map-data-v1",MAX=3500;
+const assets=["/","/index.html","/style.css?v=5.7","/map.js?v=5.6","/field.js?v=3.2","/offline.js?v=4.0","/vendor/maplibre-gl.js","/vendor/maplibre-gl.css","/manifest.webmanifest","/icon.svg","/grounds-bundled.geojson","/route-ui.js?v=5.3","/navigation.js?v=5.5","/weather.js?v=5.1","/weather-motion.js?v=5.1","/offline-routing.js?v=5.6","/routing-worker.js?v=5.4","/address-regions.js?v=5.5","/expedition.js?v=5.7"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(SHELL).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith("qaz-shell-")&&k!==SHELL)await caches.delete(k);await self.clients.claim()})()));
 function allowed(u){return u.origin===self.location.origin&&(/^\/v1\/web\/(satellite\/|coverage$)|^\/v1\/catalog\/grounds$|^\/v1\/grounds\//.test(u.pathname))||u.protocol==="https:"&&u.hostname==="tiles.openfreemap.org"}
@@ -11,5 +11,5 @@ self.addEventListener("fetch",e=>{
  if(req.mode==="navigate"&&u.origin===self.location.origin&&(u.pathname==="/"||u.pathname==="/index.html")){e.respondWith((async()=>{try{const r=await fetch(req,{signal:AbortSignal.timeout(5000)});if(r.ok)return r}catch{}return (await (await caches.open(SHELL)).match("/index.html"))||new Response("Offline shell unavailable",{status:503})})());return}
  if(u.origin===self.location.origin&&assets.includes(u.pathname+u.search)){e.respondWith(caches.open(SHELL).then(async c=>(await c.match(req))||fetch(req)));return}
  if(!allowed(u))return;
- e.respondWith((async()=>{const c=await caches.open(DATA),hit=await c.match(req);if(hit&&!/\/v1\/(catalog\/grounds|grounds\/)/.test(u.pathname))return hit;let res;try{res=await fetch(req)}catch(e){if(hit)return hit;throw e}if(!res.ok&&hit)return hit;if(res.ok&&res.type!=="opaque"){try{await store(req,res.clone())}catch{}}return res})());
+ e.respondWith((async()=>{const pinned=u.origin===self.location.origin&&u.pathname.startsWith("/v1/web/satellite/")?await (await caches.open("qaz-pinned-satellite-v1")).match(req):null;if(pinned)return pinned;const c=await caches.open(DATA),hit=await c.match(req);if(hit&&!/\/v1\/(catalog\/grounds|grounds\/)/.test(u.pathname))return hit;let res;try{res=await fetch(req)}catch(e){if(hit)return hit;throw e}if(!res.ok&&hit)return hit;if(res.ok&&res.type!=="opaque"){try{await store(req,res.clone())}catch{}}return res})());
 });
