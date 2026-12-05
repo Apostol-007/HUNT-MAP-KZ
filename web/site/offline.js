@@ -2,7 +2,7 @@
 (()=>{
 const label=document.getElementById("offlineStatus");
 let busy=false,cancel=false;
-async function status(){const estimate=await navigator.storage?.estimate?.().catch(()=>null);const cache=await caches.open("qaz-map-data-v1");const n=(await cache.keys()).length;label.textContent=(navigator.onLine?"Интернет доступен":"Офлайн · сохранённая карта")+" · "+n+" ресурсов"+(estimate?" · "+Math.round((estimate.usage||0)/1048576)+" МБ в хранилище":"")}
+async function status(){try{const estimate=await navigator.storage?.estimate?.().catch(()=>null);const cache=await caches.open("qaz-map-data-v1");const n=(await cache.keys()).length;label.textContent=(navigator.onLine?"Интернет доступен":"Офлайн · сохранённая карта")+" · "+n+" ресурсов"+(estimate?" · "+Math.round((estimate.usage||0)/1048576)+" МБ в хранилище":"");}catch(e){label.textContent="Хранилище недоступно: "+e.message}}
 if(!("serviceWorker" in navigator)||!("caches" in window)){label.textContent="Офлайн-кеш не поддерживается этим браузером";document.getElementById("offlineSave").disabled=true;return}
 navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).then(()=>navigator.serviceWorker.ready).then(status).catch(e=>label.textContent="Ошибка офлайн-кеша: "+e.message);
 for(const ev of ["online","offline"])window.addEventListener(ev,status);
