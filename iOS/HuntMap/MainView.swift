@@ -605,7 +605,7 @@ struct MainView: View {
                     .foregroundStyle(HuntReference.green)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("QAZ TRAIL").font(.system(size: 19, weight: .bold))
-                    Text("Охота · Карты · Навигация")
+                    Text("7.0 PRO · Полевой навигатор")
                         .font(.system(size: 11))
                         .foregroundStyle(HuntReference.muted)
                 }
@@ -629,11 +629,11 @@ struct MainView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .offset(x: 15, y: 12)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Карты\nохотугодий\nКазахстана")
+                        Text("Экспедиция\nначинается здесь")
                             .font(.system(size: 27, weight: .bold, design: .rounded))
                             .foregroundStyle(.white)
                             .multilineTextAlignment(.leading)
-                        Text("Офлайн · GPS · Границы")
+                        Text("Открыть карту · GPS · Маршруты")
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.82))
                     }
@@ -644,6 +644,18 @@ struct MainView: View {
             }
             .buttonStyle(.plain)
 
+            VStack(alignment: .leading, spacing: 10) {
+                Text("БЫСТРЫЙ ДОСТУП").font(.caption.bold()).foregroundStyle(HuntReference.muted)
+                HStack(spacing: 8) {
+                    HuntAction(title: "Офлайн", symbol: "arrow.down.circle", primary: true) { showOfflineManager = true }
+                    HuntAction(title: "Погода", symbol: "cloud.sun") { tab = .services }
+                }
+                HStack(spacing: 8) {
+                    HuntAction(title: "Компас", symbol: "location.north.circle") { showFieldMode = true }
+                    HuntAction(title: "Библиотека", symbol: "books.vertical") { showLegalLibrary = true }
+                }
+                Text("Версия \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") · сборка \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?")").font(.caption2).foregroundStyle(HuntReference.muted)
+            }.huntSurface()
             VStack(alignment: .leading, spacing: 12) {
                 Button { dataSection = .grounds; tab = .data } label: {
                     HStack(spacing: 12) {
