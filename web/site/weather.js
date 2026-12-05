@@ -10,7 +10,9 @@ const num=(v,d=0)=>Number.isFinite(v)?v.toFixed(d):"—";
 const dir=v=>Number.isFinite(v)?["С","СВ","В","ЮВ","Ю","ЮЗ","З","СЗ"][Math.round(((v%360+360)%360)/45)%8]+" "+Math.round(v)+"°":"—";
 const time=v=>new Date(v).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 function timestamp(s){return typeof s==="string"?Date.parse(s.endsWith("Z")?s:s+"Z"):NaN}
-function clearPoint(){window.qazWeatherMotion?.setScene(null);$("wxSceneName").textContent="Нет данных";$("wxDays").replaceChildren();for(const id of ["wxLocation","wxTemp","wxFeels","wxWind","wxDir","wxGust","wxPressure","wxHumidity","wxRain","wxCloud","wxVis","wxDew","wxSun"])$(id).textContent="—";$("wxArrow").style.visibility="hidden";$("wxHours").replaceChildren()}
+let relativeData=null;
+function relative(){const f=lastRouteFix,d=relativeData,api=window.qazAstro;$("wxRelative").textContent="Курс GPS неизвестен";$("wxDownwind").textContent=d&&Number.isFinite(d.from)?"Поток воздуха к "+dir((d.from+180)%360):"";if(!d||!api||!f||!valid(f.xy)||distance(f.xy,d.xy)>10000||Date.now()-f.at>30000||!Number.isFinite(f.heading)||!Number.isFinite(f.speed)||f.speed<=2||!Number.isFinite(f.accuracy)||f.accuracy>50||Date.now()<d.hour||Date.now()>=d.hour+3600000)return;const q=api.relativeWind(d.from,d.speed,f.heading);if(q)$("wxRelative").textContent=(q.head>=0?"Встречный ":"Попутный ")+Math.abs(q.head).toFixed(1)+" · боковой "+Math.abs(q.cross).toFixed(1)+" км/ч "+(q.cross>=0?"справа":"слева")}
+function clearPoint(){relativeData=null;relative();window.qazWeatherMotion?.setScene(null);$("wxSceneName").textContent="Нет данных";$("wxDays").replaceChildren();for(const id of ["wxLocation","wxTemp","wxFeels","wxWind","wxDir","wxGust","wxPressure","wxHumidity","wxRain","wxCloud","wxVis","wxDew","wxSun"])$(id).textContent="—";$("wxArrow").style.visibility="hidden";$("wxHours").replaceChildren()}
 function render(){
  const h=point?.data?.hourly;
  if(!h||!Array.isArray(h.time)||!h.time.length||!valid(point.xy)){clearPoint();$("wxStatus").textContent="Нет сохранённого прогноза";return}
@@ -20,7 +22,7 @@ function render(){
  $("wxTemp").textContent=num(v("temperature_2m"))+"°";$("wxFeels").textContent="Ощущается "+num(v("apparent_temperature"))+"°";
  $("wxWind").textContent=num(v("wind_speed_10m"))+" км/ч";$("wxDir").textContent="Из "+dir(v("wind_direction_10m"));
  $("wxGust").textContent="Порывы "+num(v("wind_gusts_10m"))+" км/ч";
- const d=v("wind_direction_10m");$("wxArrow").style.transform=Number.isFinite(d)?"rotate("+((d+180)%360)+"deg)":"none";$("wxArrow").style.visibility=Number.isFinite(d)?"visible":"hidden";
+ const d=v("wind_direction_10m");relativeData={from:d,speed:v("wind_speed_10m"),xy:point.xy,hour:timestamp(h.time[i])};relative();$("wxArrow").style.transform=Number.isFinite(d)?"rotate("+((d+180)%360)+"deg)":"none";$("wxArrow").style.visibility=Number.isFinite(d)?"visible":"hidden";
  $("wxPressure").textContent=num(v("pressure_msl"))+" гПа";$("wxHumidity").textContent=num(v("relative_humidity_2m"))+"%";
  $("wxRain").textContent=num(v("precipitation"),1)+" мм · "+num(v("precipitation_probability"))+"%";
  $("wxCloud").textContent=num(v("cloud_cover"))+"%";$("wxVis").textContent=Number.isFinite(v("visibility"))?num(v("visibility")/1000,1)+" км":"—";$("wxDew").textContent=num(v("dew_point_2m"))+"°";
@@ -49,5 +51,5 @@ $("wxLayer").onchange=()=>{layer=$("wxLayer").value;loadGrid()};
 $("wxGridRefresh").onclick=loadGrid;
 window.qazWeather={paint,pick(xy){if(!picking)return false;picking=false;root.classList.remove("picking");update(xy);return true}};
 for(const id of ["panelToggle","quickRoute","quickField","quickLayers"])$(id).addEventListener("click",()=>{root.hidden=true;picking=false;root.classList.remove("picking")});
-cached=true;render();
+cached=true;render();setInterval(()=>{if(!root.hidden)relative()},2000);
 })();
