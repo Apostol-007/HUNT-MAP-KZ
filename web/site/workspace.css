@@ -60,7 +60,7 @@
 
 /* Dock layout: menu, inspector and map occupy disjoint regions. */
 .map-page .workspace{--dock-size:min(390px,34vw);--left-edge:var(--rail);--bottom-edge:0px;display:grid;grid-template-columns:var(--rail) minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden}
-.map-page .workspace:has(.inspector-dock:not([hidden])){--left-edge:calc(var(--rail) + var(--dock-size));grid-template-columns:var(--rail) var(--dock-size) minmax(0,1fr)}
+.map-page .workspace.dock-open{--left-edge:calc(var(--rail) + var(--dock-size));grid-template-columns:var(--rail) var(--dock-size) minmax(0,1fr)}
 .map-page .workspace .map-toolbar{position:relative;inset:auto;grid-column:1;grid-row:1;width:auto;max-width:none;height:100%;min-height:0;overflow:auto}
 .map-page .workspace .inspector-dock{grid-column:2;grid-row:1;position:relative;min-width:0;min-height:0;overflow:hidden;background:var(--surface);border-right:1px solid var(--line);z-index:7}
 .map-page .workspace .inspector-dock>aside[id]:not([hidden]){position:relative!important;inset:auto!important;width:100%!important;height:100%!important;max-height:100%!important;min-width:0;margin:0;border:0;border-radius:0;box-shadow:none;padding:16px;overflow-y:auto;overflow-x:hidden}
@@ -71,18 +71,18 @@
 .map-page .workspace .map-command form input{min-width:0}
 .map-page .workspace #mapStatus{left:calc(var(--left-edge) + 10px);max-width:calc(100% - var(--left-edge) - 30px)}
 .map-page .workspace .nav-hud{left:calc(var(--left-edge) + 10px);max-width:calc(100% - var(--left-edge) - 60px)}
-.map-page .workspace:has(.inspector-dock:not([hidden])) .drive-hud{max-width:230px}
+.map-page .workspace.dock-open .drive-hud{max-width:230px}
 .map-page.focus-map .workspace{--left-edge:0px;--bottom-edge:0px;grid-template-columns:minmax(0,1fr)}
 .map-page.focus-map .workspace .inspector-dock{display:none!important}
 @media(max-width:740px){
-.map-page .workspace,.map-page .workspace:has(.inspector-dock:not([hidden])){--left-edge:0px;--bottom-edge:66px;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 66px}
+.map-page .workspace,.map-page .workspace.dock-open{--left-edge:0px;--bottom-edge:66px;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 66px}
 .map-page .workspace .map-toolbar{grid-column:1;grid-row:2;flex-direction:row;width:100%;height:66px;overflow-x:auto;overflow-y:hidden}
-.map-page .workspace:has(.inspector-dock:not([hidden])){--bottom-edge:calc(66px + min(46dvh,360px));grid-template-rows:minmax(0,1fr) min(46dvh,360px) 66px}
-.map-page .workspace:has(.inspector-dock:not([hidden])) .map-toolbar{grid-row:3}
+.map-page .workspace.dock-open{--bottom-edge:calc(66px + min(46dvh,360px));grid-template-rows:minmax(0,1fr) min(46dvh,360px) 66px}
+.map-page .workspace.dock-open .map-toolbar{grid-row:3}
 .map-page .workspace .inspector-dock{grid-column:1;grid-row:2;border-right:0;border-top:1px solid var(--line)}
 .map-page .workspace .map-command{left:8px;right:48px;width:auto;max-width:none}
 .map-page .workspace .drive-hud{bottom:76px}
-.map-page .workspace:has(.inspector-dock:not([hidden])) .drive-hud,.map-page .workspace:has(.inspector-dock:not([hidden])) #mapStatus{display:none}
+.map-page .workspace.dock-open .drive-hud,.map-page .workspace.dock-open #mapStatus{display:none}
 .map-page .workspace .nav-hud{left:8px;max-width:calc(100% - 65px)}
 .map-page.focus-map .workspace{--bottom-edge:0px;grid-template-rows:minmax(0,1fr)}
 }
@@ -91,3 +91,13 @@
 .route-editor-label{display:flex;justify-content:space-between;font-size:11px;font-weight:700;letter-spacing:.6px;color:#9fb2c0;margin:16px 0 6px}.route-editor-label small{font-weight:400;letter-spacing:0}.waypoint-controls{grid-column:2 / -1;display:flex;gap:5px;justify-content:flex-end}.waypoint-controls button{flex:0 0 38px;min-height:32px!important;padding:4px;font-size:16px}.waypoint-controls button:last-child{color:#ffb4a8}.map-page .route-panel #routeSummary:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:inherit}.route-panel #routeSummary strong{display:block;font-size:26px;line-height:1.2}.route-panel #routeSummary small{display:block;color:#d0dfd7;font-size:11px;margin-top:5px}.route-source{grid-column:1/-1;font-size:11px;margin:0;color:#c0d0c8}.route-instructions{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}.route-instructions summary{cursor:pointer;font-size:12px;color:#c3d1db}.route-panel #routeInfo{font-size:12px;line-height:1.65;max-height:240px}.route-panel .route-actions button{font-size:12px}.route-panel #routeResults:empty{display:none}
 
 .route-name-label{display:block;font-size:12px;color:#becbd6;margin:12px 0}.route-name-label input{margin-top:5px}#savedRouteSection{border:1px solid var(--line);border-radius:9px;padding:10px;margin:12px 0}#savedRouteSection summary{cursor:pointer;font-weight:650}#savedRouteCount{float:right;color:#aabcc8;font-size:12px}#savedRouteSearch{margin:12px 0 8px}.saved-route-card{padding:12px;background:#192a36;border:1px solid var(--line);border-radius:8px;margin:8px 0;overflow-wrap:anywhere}.saved-route-card p{font-size:12px;margin:6px 0}.saved-route-card button{font-size:11px;margin:3px;background:#2c404d;color:#eef4fa}.saved-route-card button:first-of-type{background:#b4ee67;color:#17271c}.saved-route-card button:last-of-type{color:#ffb4a8}#savedRouteStatus{font-size:12px;color:#c9dbcc;overflow-wrap:anywhere}
+
+/* Compatibility: no :has() requirement for primary layout, safe mobile sizing. */
+.map-page .workspace{height:calc(100vh - 48px);height:calc(100dvh - 48px)}
+.map-page .workspace .map-command{box-sizing:border-box;min-width:0}
+.map-page .workspace .map-command .base-switch{min-width:0;flex-wrap:wrap}
+.map-page .workspace .map-command .base-switch button{min-width:0}
+.map-page button:focus-visible,.map-page input:focus-visible,.map-page select:focus-visible,.map-page summary:focus-visible{outline:2px solid #b4ee67;outline-offset:2px}
+@media(max-width:740px){.map-page .workspace.dock-open{--bottom-edge:calc(66px + min(46vh,360px));--bottom-edge:calc(66px + min(46dvh,360px));grid-template-rows:minmax(0,1fr) min(46vh,360px) 66px;grid-template-rows:minmax(0,1fr) min(46dvh,360px) 66px}.map-page .workspace .map-command{right:48px;gap:4px}.map-page .workspace .map-command form{flex:1 1 120px;width:auto}.map-page .workspace .map-command .base-switch{flex:1 1 100%}.map-page .workspace .map-command .base-switch button{flex:1}.map-page .workspace .map-toolbar button{min-height:48px!important}.map-page .workspace .inspector-dock>aside[id]:not([hidden]){padding:12px}.map-page header .brand{font-size:13px}.map-page header nav a{display:none}.map-page header .release-label{font-size:8px}.map-page header .release-update{max-width:100px;overflow:hidden;text-overflow:ellipsis}}
+@media(max-height:520px) and (min-width:741px){.map-page .workspace{--dock-size:min(340px,40vw)}.map-page .workspace .drive-hud{bottom:25px}.map-page .workspace .map-command form{width:clamp(100px,20vw,250px)}}
+@media(prefers-reduced-motion:reduce){.map-page *{scroll-behavior:auto!important;transition-duration:0s!important}}
