@@ -390,11 +390,11 @@ struct MainView: View {
                     startNavigation(to: id)
                 })
                 .huntModal()
-                .presentationDetents([.large])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .confirmationDialog("Точка на карте", isPresented: $showMapPointActions, titleVisibility: .visible) {
-            Button("Построить маршрут") {
+            Button("Маршрут сюда от GPS") {
                 if routeGuidance { model.stopRecordedRouteGuidance() }
                 routeGuidance = false
                 if let point = pendingMapPoint { planRoute(to: point, title: "Точка на карте") }
@@ -416,7 +416,15 @@ struct MainView: View {
                     showNearestAddress = true
                 }
             }
-            Button("Поставить метку") {
+            Button("Быстрая метка") {
+                if let point = pendingMapPoint {
+                    model.insertMarker(Marker(title: "Моя метка", kind: "Точка", coordinate: point))
+                    showMarkersOnMap = true
+                }
+                pendingMapPoint = nil
+                pendingMapZone = nil
+            }
+            Button("Новая метка с настройками") {
                 if let point = pendingMapPoint {
                     creatingMapMarker = Marker(title: "Моя метка", kind: "Точка", coordinate: point)
                 }
@@ -802,13 +810,8 @@ struct MainView: View {
                                    pendingMapPoint = point
                                    nearestAddressText = ""
                                    pendingMapZone = model.zones.first(where: { $0.contains(point) })
-                                   if showGrounds, let ground = pendingMapZone {
-                                       highlightedGroundID = ground.id
-                                       zone = ground
-                                   } else {
-                                       highlightedGroundID = nil
-                                       showMapPointActions = true
-                                   }
+                                   highlightedGroundID = showGrounds ? pendingMapZone?.id : nil
+                                   showMapPointActions = true
                                }
                            },
                            onMarkerTap: { id in
