@@ -61,7 +61,7 @@ def satellite(z:int,x:int,y:int,render:int=1):
                 tile=db.execute("SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=? LIMIT 1",(z,x,n-1-y)).fetchone()
             if tile:
                 if canvas is None:
-                    return Response(tile[0],media_type="image/png" if tile[0].startswith(b"\\x89PNG") else "image/jpeg",headers={"Cache-Control":"public, max-age=3600"})
+                    return Response(tile[0],media_type="image/png" if tile[0].startswith(b"\x89PNG") else "image/jpeg",headers={"Cache-Control":"public, max-age=3600"})
                 try:
                     with Image.open(BytesIO(tile[0])) as im:
                         if im.size != (256,256): continue
