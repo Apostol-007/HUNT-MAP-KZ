@@ -1,6 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id), FC=features=>({type:"FeatureCollection",features}), F=(type,coordinates,properties={})=>({type:"Feature",geometry:{type,coordinates},properties});
-let map,base,mode="standard",tool="",stops=[],measures=[],saved=[],routes=[],routeIndex=0,routeSeq=0,searchSeq=0,stopMarkers=[],searchMarker,gpsMarker,coverageOn=false,groundsOn=true,imported=FC([]),coverageData=FC([]),groundsData=FC([]),routeData=FC([]),measureData=FC([]),loaded=false,styleSwitch=false;
+let map,base,degraded=false,mode="standard",tool="",stops=[],measures=[],saved=[],routes=[],routeIndex=0,routeSeq=0,searchSeq=0,stopMarkers=[],searchMarker,gpsMarker,coverageOn=false,groundsOn=true,imported=FC([]),coverageData=FC([]),groundsData=FC([]),routeData=FC([]),measureData=FC([]),loaded=false,styleSwitch=false;
 const STYLE="https://tiles.openfreemap.org/styles/liberty";
 const satURL=location.origin+"/v1/web/satellite/{z}/{x}/{y}";
 function message(s){$("message").textContent=s;$("mapStatus").textContent=s}
@@ -15,7 +15,7 @@ function fill(id,color,opacity){return {id,type:"fill",filter:polygonFilter,pain
 function circle(id,color){return {id,type:"circle",filter:pointFilter,paint:{"circle-color":color,"circle-radius":6,"circle-stroke-color":"#fff","circle-stroke-width":2}}}
 function paintOverlays(){
  put("qaz-coverage",coverageData,[fill("qaz-coverage-fill","#8ac954",.14),line("qaz-coverage-edge","#6cad29",1.5)]);
- put("qaz-grounds",groundsData,[fill("qaz-grounds-fill","#e6b453",.24),line("qaz-grounds-edge","#ffbd49",2.5),{id:"qaz-grounds-label",type:"symbol",minzoom:7,layout:{"text-field":["coalesce",["get","name"],"Участок"],"text-font":["Noto Sans Regular"],"text-size":12,"text-max-width":12},paint:{"text-color":"#fff2ca","text-halo-color":"#28231a","text-halo-width":1.8}}]);
+ put("qaz-grounds",groundsData,[fill("qaz-grounds-fill","#e6b453",.24),line("qaz-grounds-edge","#ffbd49",2.5),...(base.glyphs?[{id:"qaz-grounds-label",type:"symbol",minzoom:7,layout:{"text-field":["coalesce",["get","name"],"Участок"],"text-font":["Noto Sans Regular"],"text-size":12,"text-max-width":12},paint:{"text-color":"#fff2ca","text-halo-color":"#28231a","text-halo-width":1.8}}]:[])]);
  put("qaz-imported",imported,[fill("qaz-import-fill","#e77aff",.14),line("qaz-import-line","#b94ce6",3),circle("qaz-import-point","#b94ce6")]);
  put("qaz-marks",FC(saved.map(p=>F("Point",[p.lng,p.lat],{title:p.title||"Метка"}))),[circle("qaz-marks-dot","#87c83a")]);
  put("qaz-measure",measureData,[fill("qaz-measure-fill","#ffbb44",.18),line("qaz-measure-line","#e98b1d",3),circle("qaz-measure-dot","#e98b1d")]);
@@ -23,10 +23,11 @@ function paintOverlays(){
  put("qaz-return",FC([]),[line("qaz-return-line","#c36bff",5)]);
  window.qazField?.paint();
  put("qaz-car",FC([]),[circle("qaz-car-dot","#ffbd49")]);window.qazNav?.paint();
+ put("qaz-offline-roads",FC([]),[line("qaz-offline-roads-line","#899b8c",2)]);window.qazOfflineRoute?.paint();
  put("qaz-route",routeData,[line("qaz-route-outline","#173b66",8),line("qaz-route-line","#38a6ff",5)]);
 }
 function configureStyle(){
- const style=structuredClone(base);
+ const style=JSON.parse(JSON.stringify(base));
  // Keep the full vector basemap underneath satellite for uncovered areas.
  if(mode!=="standard"){
  style.sources["qaz-satellite"]={type:"raster",tiles:[satURL],tileSize:256,minzoom:8,maxzoom:13,bounds:[46,40,88,56],attribution:"ESA WorldCover 2021 · CC BY 4.0"};
@@ -100,13 +101,12 @@ async function boot(){
  try{
  if(!window.maplibregl)throw Error("MapLibre не загружен");
  if("serviceWorker" in navigator){try{await Promise.race([(async()=>{await navigator.serviceWorker.register("/sw.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(resolve=>navigator.serviceWorker.addEventListener("controllerchange",resolve,{once:true}))})(),new Promise(resolve=>setTimeout(resolve,4000))])}catch{}}
- base=await get(STYLE,15000);
- if(base.version!==8||!Array.isArray(base.layers))throw Error("Некорректный стиль карты");
+ try{base=await get(STYLE,15000);if(base.version!==8||!Array.isArray(base.layers))throw Error("Некорректный стиль карты");try{localStorage.setItem("qaztrail.basestyle",JSON.stringify(base))}catch{}}catch{try{base=JSON.parse(localStorage.getItem("qaztrail.basestyle")||"null")}catch{}if(!base||base.version!==8||!Array.isArray(base.layers)){degraded=true;base={version:8,sources:{},layers:[{id:"offline-background",type:"background",paint:{"background-color":"#24342d"}}]}}}
  let camera={center:[67,48],zoom:4.5};try{const c=JSON.parse(localStorage.getItem("qaztrail.camera")||"null");if(c&&valid(c.center)&&Number.isFinite(c.zoom)){camera={center:c.center,zoom:Math.max(2,Math.min(19,c.zoom))};if(["standard","satellite","hybrid"].includes(c.mode))mode=c.mode}}catch{}
  for(const id of ["standard","satellite","hybrid"])$(id).setAttribute("aria-pressed",String(id===mode));
  map=new maplibregl.Map({container:"map",style:configureStyle(),...camera,maxZoom:19,minZoom:2,maxPitch:0,attributionControl:true});
  map.addControl(new maplibregl.NavigationControl({showCompass:true}),"top-right");map.addControl(new maplibregl.ScaleControl({unit:"metric"}),"bottom-left");
- map.on("style.load",()=>{paintOverlays();window.qazWeather?.paint();loaded=true;styleSwitch=false;if(!groundsStarted){groundsStarted=true;loadGrounds()}message(mode==="standard"?"Карта готова":mode==="hybrid"?"Гибрид · дороги и названия":"Спутник · Z8–13")});
+ map.on("style.load",()=>{paintOverlays();window.qazWeather?.paint();loaded=true;styleSwitch=false;if(!groundsStarted){groundsStarted=true;loadGrounds()}message(degraded?"Офлайн: только локальные дороги и сохранённые объекты":mode==="standard"?"Карта готова":mode==="hybrid"?"Гибрид · дороги и названия":"Спутник · Z8–13")});
  map.on("rotateend",()=>window.qazWeather?.paint());
  map.on("moveend",()=>{try{localStorage.setItem("qaztrail.camera",JSON.stringify({center:map.getCenter().toArray(),zoom:map.getZoom(),mode}))}catch{}});
  map.on("click",e=>{if(!loaded)return;if(window.qazWeather?.pick([e.lngLat.lng,e.lngLat.lat]))return;if(tool){select([e.lngLat.lng,e.lngLat.lat]);return}if(!map.getLayer("qaz-grounds-fill"))return;const hits=map.queryRenderedFeatures(e.point,{layers:["qaz-grounds-fill"]});if(hits.length){const p=hits.find(x=>x.properties.source_kind==="published")?.properties||hits[0].properties;const content=document.createElement("div"),title=document.createElement("strong"),note=document.createElement("p");title.textContent=p.name||"Участок";note.textContent=p.source_kind==="coverage"?"Ориентировочная зона покрытия. Не юридическая граница охотугодья.":"Опубликованная геометрия. Не подтверждает право охоты.";content.append(title,note);new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(content).addTo(map)}});
