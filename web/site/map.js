@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id), FC=features=>({type:"FeatureCollection",features}), F=(type,coordinates,properties={})=>({type:"Feature",geometry:{type,coordinates},properties});
 let map,base,degraded=false,mode="standard",tool="",stops=[],measures=[],saved=[],routes=[],routeIndex=0,routeSeq=0,searchSeq=0,stopMarkers=[],searchMarker,gpsMarker,coverageOn=false,groundsOn=true,imported=FC([]),coverageData=FC([]),groundsData=FC([]),routeData=FC([]),measureData=FC([]),loaded=false,styleSwitch=false;
 const STYLE="https://tiles.openfreemap.org/styles/liberty";
-const satURL=location.origin+"/v1/web/satellite/{z}/{x}/{y}";
+const satURL=location.origin+"/v1/web/satellite/{z}/{x}/{y}?render=2";
 function message(s){$("message").textContent=s;$("mapStatus").textContent=s}
 async function get(url,timeout=20000){const r=await fetch(url,{signal:AbortSignal.timeout(timeout)});if(!r.ok){let d;try{d=await r.json()}catch{}const e=Error(typeof d?.detail==="string"?d.detail:"HTTP "+r.status);e.status=r.status;throw e}return r.json()}
 function panel(open){$("panel").hidden=!open;$("panelToggle").setAttribute("aria-expanded",String(open))}
