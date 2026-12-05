@@ -8,7 +8,14 @@ try{browser=await playwright[engine].launch(engine==="chromium"?{args:["--use-gl
 await page.route("https://**/*",r=>offline?r.abort():r.request().url()==="https://tiles.openfreemap.org/styles/liberty"?r.fulfill({json:style}):r.request().url().startsWith("https://api.open-meteo.com/v1/forecast?")?r.fulfill({json:forecast}):r.abort());
 const url="http://127.0.0.1:"+server.address().port;await page.goto(url);await page.waitForFunction(()=>typeof loaded!=="undefined"&&loaded);await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:45000});await page.locator("#quickWeather").click();await page.locator("#wxCenter").click();await page.waitForFunction(()=>document.querySelector("#wxTemp").textContent==="17°");await page.locator("#wxClose").click();
 await page.locator("#quickMarks").click();await page.locator("#markCreate").click();await page.locator("#markTitle").fill("Offline marker");await page.locator("#markSave").click();await page.waitForFunction(()=>JSON.parse(localStorage.getItem("qaztrail.web.points")).some(p=>p.title==="Offline marker"));
-offline=true;await ctx.setOffline(true);await page.goto(url,{timeout:45000,waitUntil:"domcontentloaded"});await page.waitForFunction(()=>typeof loaded!=="undefined"&&loaded,{},{timeout:45000});assert.equal(await page.locator("#hudNetwork").textContent(),"OFFLINE");
+// Disconnect the actual origin for every engine. Playwright's browser-wide
+// offline emulation may bypass service workers on Firefox/WebKit.
+const snapshot=await page.evaluate(async()=>{const keys=await caches.keys(),shell=keys.find(k=>k.startsWith("qaz-shell-"));const c=await caches.open(shell);return {shell,html:!!await c.match("/index.html"),assets:(await c.keys()).length}});
+assert.ok(snapshot.html&&snapshot.assets>30,"Installed shell incomplete");
+offline=true;await page.goto(url,{timeout:45000,waitUntil:"domcontentloaded"});await page.waitForFunction(()=>typeof loaded!=="undefined"&&loaded,{},{timeout:45000});assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true);
+// Verify actual origin failure, not just navigator.onLine.
+assert.equal(await page.evaluate(async()=>{try{await fetch("/test-forecast",{cache:"no-store"});return false}catch{return true}}),true);
+await ctx.setOffline(true);await page.waitForFunction(()=>document.querySelector("#hudNetwork").textContent==="OFFLINE");
 await page.locator("#quickMarks").click();await page.locator("#marksRows").getByText("Offline marker",{exact:false}).waitFor();await page.locator("#marksClose").click();
 await page.locator("#quickWeather").click();await page.waitForFunction(()=>document.querySelector("#wxStatus").textContent.includes("КЕШ")&&document.querySelector("#wxTemp").textContent==="17°");await page.locator("#wxClose").click();
 await page.locator("#quickAstro").click();await page.waitForFunction(()=>document.querySelector("#astroDay").textContent.includes("ч"));await page.screenshot({path:path.join(out,"offline-astronomy.png")});assert.deepEqual(errors,[]);
