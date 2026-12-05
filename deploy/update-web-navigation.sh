@@ -11,7 +11,7 @@ test -f "$conf"
 test -f "$api"
 nginx -t
 for f in "$src"/web/site/*.js; do node --check "$f"; done
-node --test "$src/web/tests/routing.test.cjs"
+node --test "$src"/web/tests/*.test.cjs
 backup=$(mktemp -d /root/qaz-web-backup.XXXXXX)
 cp -a "$dest" "$backup/site"
 cp -a "$conf" "$backup/nginx"
@@ -32,7 +32,9 @@ nginx -t
 install -m 0644 "$src/server/web_map.py" "$api"
 systemctl restart qaz-trail
 curl -fsS --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:18765/health
-install -m 0644 "$src"/web/site/* "$dest/"
+install -d -m 0755 "$dest/legal"
+install -m 0644 "$src"/iOS/HuntMap/LegalDocuments/*.pdf "$dest/legal/"
+find "$src/web/site" -maxdepth 1 -type f -exec install -m 0644 -t "$dest" {} +
 install -m 0644 "$src/iOS/HuntMap/HuntGrounds153.geojson" "$dest/grounds-bundled.geojson"
 systemctl reload nginx
 trap - ERR
