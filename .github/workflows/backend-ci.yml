@@ -35,4 +35,4 @@ jobs:
           for file in web/admin/*.js web/site/*.js; do node --check "$file"; done
 
       - name: Offline routing behavior
-        run: node --test web/tests/routing.test.cjs
+        run: node --test web/tests/*.test.cjs
