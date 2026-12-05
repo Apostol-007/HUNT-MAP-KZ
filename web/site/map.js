@@ -25,6 +25,7 @@ function paintOverlays(){
  put("qaz-car",FC([]),[circle("qaz-car-dot","#ffbd49")]);window.qazNav?.paint();
  put("qaz-offline-roads",FC([]),[line("qaz-offline-roads-line","#899b8c",2)]);window.qazOfflineRoute?.paint();
  put("qaz-route",routeData,[line("qaz-route-outline","#173b66",8),line("qaz-route-line","#38a6ff",5)]);
+ put("qaz-travelled",FC([]),[line("qaz-travelled-line","#8e9eaa",5)]);window.qazNav?.paint();
 }
 function configureStyle(){
  const style=JSON.parse(JSON.stringify(base));
@@ -104,7 +105,7 @@ async function boot(){
  try{base=await get(STYLE,15000);if(base.version!==8||!Array.isArray(base.layers))throw Error("Некорректный стиль карты");try{localStorage.setItem("qaztrail.basestyle",JSON.stringify(base))}catch{}}catch{try{base=JSON.parse(localStorage.getItem("qaztrail.basestyle")||"null")}catch{}if(!base||base.version!==8||!Array.isArray(base.layers)){degraded=true;base={version:8,sources:{},layers:[{id:"offline-background",type:"background",paint:{"background-color":"#24342d"}}]}}}
  let camera={center:[67,48],zoom:4.5};try{const c=JSON.parse(localStorage.getItem("qaztrail.camera")||"null");if(c&&valid(c.center)&&Number.isFinite(c.zoom)){camera={center:c.center,zoom:Math.max(2,Math.min(19,c.zoom))};if(["standard","satellite","hybrid"].includes(c.mode))mode=c.mode}}catch{}
  for(const id of ["standard","satellite","hybrid"])$(id).setAttribute("aria-pressed",String(id===mode));
- map=new maplibregl.Map({container:"map",style:configureStyle(),...camera,maxZoom:19,minZoom:2,maxPitch:0,attributionControl:true});
+ map=new maplibregl.Map({container:"map",style:configureStyle(),...camera,maxZoom:19,minZoom:2,maxPitch:55,attributionControl:true});
  map.addControl(new maplibregl.NavigationControl({showCompass:true}),"top-right");map.addControl(new maplibregl.ScaleControl({unit:"metric"}),"bottom-left");
  map.on("style.load",()=>{paintOverlays();window.qazWeather?.paint();loaded=true;styleSwitch=false;if(!groundsStarted){groundsStarted=true;loadGrounds()}message(degraded?"Офлайн: только локальные дороги и сохранённые объекты":mode==="standard"?"Карта готова":mode==="hybrid"?"Гибрид · дороги и названия":"Спутник · Z8–13")});
  map.on("rotateend",()=>window.qazWeather?.paint());
