@@ -1,0 +1,2 @@
+"use strict";
+(()=>{async function check(){const out=document.getElementById("releaseWeb");out.textContent="Проверка…";try{const r=await fetch("https://qaztrail.kz/release.json",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error();const d=await r.json();out.textContent=typeof d.version==="string"?d.version+" · "+String(d.commit||"").slice(0,7):"Неизвестно"}catch{out.textContent="Не подтверждена"}}document.getElementById("releaseCheck").onclick=check;check()})();
