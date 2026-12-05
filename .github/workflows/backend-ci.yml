@@ -29,10 +29,28 @@ jobs:
       - run: python -m pip install -r server/requirements.txt pytest httpx
       - run: python -m pytest -q server/tests
       - name: Check deployment syntax
-        run: bash -n deploy/update-admin.sh && bash -n deploy/update-web-navigation.sh
+        run: bash -n deploy/update-admin.sh && bash -n deploy/update-web-navigation.sh && bash -n deploy/update-web-static.sh
       - name: Check admin JavaScript
         run: |
           for file in web/admin/*.js web/site/*.js; do node --check "$file"; done
 
       - name: Offline routing behavior
         run: node --test web/tests/*.test.cjs
+
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1 maplibre-gl@4.7.1
+      - run: npx playwright install --with-deps chromium
+      - run: mkdir -p web/site/vendor && cp node_modules/maplibre-gl/dist/maplibre-gl.{js,css} web/site/vendor/
+      - run: node --test web/browser/*.test.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-evidence
+          path: web/browser/evidence/
+          if-no-files-found: ignore
