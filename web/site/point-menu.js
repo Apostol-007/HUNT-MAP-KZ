@@ -6,6 +6,8 @@ function open(xy,mark,ground){if(!valid(xy)||!loaded)return;close();const token=
 function add(label,fn,cls=""){const b=document.createElement("button");b.type="button";b.textContent=label;b.className=cls;b.onclick=async()=>{try{await fn()}catch(e){status.textContent=e.message}};actions.append(b);return b}
 const route=add("Маршрут сюда",async()=>{route.disabled=true;status.textContent="Определяем ваше местоположение…";try{const p=await window.qazRoute.currentPosition();if(token!==serial)return;close();await window.qazRoute.fromHere(p,xy,mark?.title||coord.textContent)}catch(e){if(token===serial){status.textContent=e.message;route.disabled=false}}},"point-primary");
 add(mark?"Редактировать метку":"Новая метка",()=>{close();if(mark)window.qazMarks.edit(mark);else window.qazMarks.newAt(xy)});
+if(mark)add("Перетащить метку",()=>{close();window.qazMarks.drag(mark.id)});
+if(stops.length>=2&&stops.length<8&&!document.body.classList.contains("navigating"))add("Добавить через эту точку",()=>{close();window.qazRoute.addVia(xy)});
 if(!mark)add("Быстрая метка",()=>{window.qazMarks.quickAt(xy);close()});
 add("Копировать координаты",async()=>{await navigator.clipboard.writeText(coord.textContent);status.textContent="Координаты скопированы"});
 if(mark)add("Удалить метку",()=>{if(confirm("Удалить "+mark.title+"?")){window.qazMarks.remove(mark.id);close()}},"point-danger");
