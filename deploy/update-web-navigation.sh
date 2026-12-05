@@ -10,6 +10,8 @@ test -s "$dest/vendor/maplibre-gl.css"
 test -f "$conf"
 test -f "$api"
 nginx -t
+command -v node >/dev/null || { echo "Install Node.js >=18 first" >&2; exit 1; }
+/opt/qaz-trail/venv/bin/python -c "import PIL" || { echo "Install Pillow in /opt/qaz-trail/venv first" >&2; exit 1; }
 command -v pdftotext >/dev/null || { echo "Install poppler-utils first" >&2; exit 1; }
 for f in "$src"/web/site/*.js; do node --check "$f"; done
 node --test "$src"/web/tests/*.test.cjs
