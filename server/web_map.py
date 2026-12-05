@@ -140,3 +140,25 @@ def labels(west:float=Query(ge=-180,le=180),south:float=Query(ge=-90,le=90),
             rows=db.execute("SELECT name,lat,lon FROM addresses WHERE kind='place' AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT 120",(south,north,west,east)).fetchall()
         return {"available":True,"items":[{"name":r[0],"lat":r[1],"lon":r[2]} for r in rows]}
     except sqlite3.Error: raise HTTPException(503,"Labels unavailable")
+
+
+@router.get("/v1/web/address-region")
+def address_region(west: float = Query(ge=40, le=90), south: float = Query(ge=39, le=57)):
+    """Bounded 0.1-degree export; refuse incomplete regions instead of silently truncating."""
+    from contextlib import closing
+    import math
+    if not math.isfinite(west) or not math.isfinite(south):
+        raise HTTPException(422, "Invalid region")
+    path = ROOT / "maps/addresses-v2/kazakhstan_addresses.sqlite"
+    if not path.is_file():
+        raise HTTPException(503, "Address index unavailable")
+    try:
+        with closing(connection(path)) as db:
+            end = time.monotonic() + 5
+            db.set_progress_handler(lambda: int(time.monotonic() > end), 10000)
+            rows = db.execute("SELECT name,address,house,lat,lon FROM addresses WHERE lat>=? AND lat<? AND lon>=? AND lon<? LIMIT 20001", (south,south+0.1,west,west+0.1)).fetchall()
+    except sqlite3.Error:
+        raise HTTPException(503, "Address export unavailable")
+    if len(rows)>20000:
+        raise HTTPException(413, "Region exceeds address limit")
+    return {"items":[dict(zip(("name","address","house","lat","lon"),r)) for r in rows],"truncated":False}
