@@ -121,6 +121,6 @@ async function boot(){
  }catch(e){message("Карта недоступна: "+e.message);$("mapStatus").style.pointerEvents="auto";const b=document.createElement("button");b.textContent="Повторить";b.onclick=()=>location.reload();$("mapStatus").append(" ",b)}
 }
 function networkHUD(){$("hudNetwork").textContent=navigator.onLine?"ONLINE":"OFFLINE";$("hudNetwork").dataset.online=String(navigator.onLine)}
-window.addEventListener("online",networkHUD);window.addEventListener("offline",networkHUD);networkHUD();
+window.addEventListener("online",networkHUD);window.addEventListener("offline",networkHUD);window.addEventListener("pageshow",networkHUD);document.addEventListener("visibilitychange",()=>{if(!document.hidden)networkHUD()});setInterval(()=>{if(!document.hidden&&$("hudNetwork").dataset.online!==String(navigator.onLine))networkHUD()},1000);networkHUD();
 renderMarks();
 boot();
