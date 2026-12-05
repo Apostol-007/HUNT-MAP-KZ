@@ -1,0 +1,7 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const root=path.join(__dirname,"../site"),html=fs.readFileSync(path.join(root,"index.html"),"utf8"),sw=fs.readFileSync(path.join(root,"sw.js"),"utf8"),assets=JSON.parse(sw.match(/const assets=(\[.*?\]);/)[1]);
+test("no duplicate HTML ids",()=>{const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size)});
+test("every script version is precached and present",()=>{for(const m of html.matchAll(/<script src="([^"]+)"/g)){assert.ok(assets.includes(m[1]),m[1]);if(!m[1].startsWith("/vendor/"))assert.ok(fs.existsSync(path.join(root,m[1].split("?")[0].slice(1))),m[1])}});
+test("worker version is precached",()=>{const js=fs.readFileSync(path.join(root,"offline-routing.js"),"utf8");const m=js.match(/new Worker\("([^"]+)"\)/);assert.ok(m&&assets.includes(m[1]))});
+test("stylesheet version is precached",()=>{for(const m of html.matchAll(/rel="stylesheet" href="([^"]+)"/g))assert.ok(assets.includes(m[1]),m[1])});
+test("static literal DOM references are wired",()=>{const ids=new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));for(const m of html.matchAll(/<script src="([^"]+)"/g)){if(m[1].startsWith("/vendor/"))continue;const js=fs.readFileSync(path.join(root,m[1].split("?")[0].slice(1)),"utf8");for(const x of js.matchAll(/(?:\$|getElementById)\("([A-Za-z][\w-]*)"\)/g))assert.ok(ids.has(x[1]),m[1]+": "+x[1])}});

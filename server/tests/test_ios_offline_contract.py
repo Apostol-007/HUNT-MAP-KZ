@@ -53,7 +53,8 @@ def test_downloaded_roads_are_visible_offline_and_local_tiles_allowed():
     project = (ROOT / 'iOS/project.yml').read_text()
     assert 'NSAllowsLocalNetworking: true' in project
     assert 'OFFLINE|ROAD' in source
-    assert 'offlineRoadLines: online ? [] : offlineRoads.lines' in main
+    assert 'offlineRoadLines: effectiveOnlineMap ? [] : offlineRoads.lines' in main
+    assert 'online && !strictNetworkOffline' in main
     assert 'installedRoadFiles(in bounds:' in hosting
     assert 'Data(contentsOf: file)' in road
     assert 'Task.detached(priority: .utility)' in road
@@ -119,7 +120,7 @@ def test_offline_style_cannot_fallback_to_remote_native_pack():
     ui = (IOS / "MainView.swift").read_text()
     assert "nativeOfflineStyleURL ?? OfflineMapStyle.url" not in mapview
     assert "Гибрид · полностью офлайн" in ui
-    assert ".disabled(protomaps.installed.isEmpty || maps.installed.isEmpty)" in ui
+    assert ".disabled(protomaps.installed.isEmpty || maps.satellitePaths.isEmpty)" in ui
 
 
 def test_recorded_track_replay_and_bidirectional_follow():
@@ -142,7 +143,13 @@ def test_valhalla_local_cpp_route_engine_integration():
     assert "import Valhalla" in engine
     assert "ValhallaConfig(tileExtractTar: archive)" in engine
     assert "route(rawRequest: payload)" in engine
-    assert '"pedestrian" : "auto"' in engine
+    assert '"costing": mode.costing' in engine
+    assert 'if mode == .offroad' in engine
+    assert '"use_highways": 0.0' in engine
+    profiles = (ROOT / "Core/Sources/HuntCore/OfflineRouting.swift").read_text()
+    assert 'case .foot: return "pedestrian"' in profiles
+    assert 'case .car, .offroad: return "auto"' in profiles
+    assert 'case .bicycle: return "bicycle"' in profiles
     assert "ValhallaPolyline6.decode" in engine
     assert "calculateLegacyRoute" in ui
     assert "planRoute(to:" in ui
@@ -186,8 +193,12 @@ def test_valhalla_turn_by_turn_russian_directions():
 def test_user_can_plan_and_follow_without_manual_download_buttons():
     ui = (IOS / "MainView.swift").read_text()
     startup = (IOS / "StartupSync.swift").read_text()
-    assert 'Button("Построить маршрут")' in ui
-    assert 'Label("В путь"' in ui
+    assert 'Button("Маршрут сюда от GPS")' in ui
+    assert 'planRoute(to: point, title: "Точка на карте")' in ui
+    assert 'Label(plannedOrigin == nil ? "В путь" : "Маршрут от GPS"' in ui
+    assert '.accessibilityIdentifier("route_start_guidance")' in ui
+    assert "if plannedOrigin != nil" in ui
+    assert "routeGuidance = true" in ui
     assert 'Label("Авто"' in ui and 'Label("Пешком"' in ui
     assert 'Скачать Valhalla' not in ui
     assert 'Загрузить карты' not in ui
@@ -198,7 +209,7 @@ def test_user_can_plan_and_follow_without_manual_download_buttons():
 def test_wind_prefetches_on_launch_and_progressively_refines():
     ui = (IOS / "MainView.swift").read_text()
     wind = (IOS / "WeatherGridService.swift").read_text()
-    assert 'weatherGrid.load(hourOffset: 0)' in ui
+    assert 'weatherGrid.load(hourOffset: 0, allowNetwork: false)' in ui
     assert '.task(id: startupSync.presented)' in ui
     assert 'guard !startupSync.presented, !didPrefetchWeather' in ui
     assert 'if tab == .map && !startupSync.presented { mapScreen }' in ui
@@ -311,7 +322,8 @@ def test_heavy_offline_work_is_awaited():
     assert "Task.detached(priority: .utility)" in worker
     assert "try await HuntBackgroundWork.append" in hosting
     assert "try await HuntBackgroundWork.digest" in pmtiles
-    assert "try? await hosting.graph" in main
+    assert "try await hosting.graph" in main
+    assert "try Task.checkCancellation()" in main
     assert "async throws -> OfflineRouteGraph" in hosting
     assert "try await HuntBackgroundWork.run { try graph.path" in main
     assert "routeRequestID == requestID, routeDestination == destination" in main
@@ -336,8 +348,18 @@ def test_startup_releases_ui_and_gps_preserves_active_sessions():
     startup = (IOS / "StartupSync.swift").read_text()
     field = (IOS / "FieldModel.swift").read_text()
     main = (IOS / "MainView.swift").read_text()
-    assert "Task.sleep(for: .milliseconds(700))" in startup
-    assert "releaseTask?.cancel()" in startup
+    app = (IOS / "HuntMapApp.swift").read_text()
+    assert "var presented = false" in startup
+    assert "presented = true" not in startup
+    assert "Task.sleep(for: .seconds(3))" in startup
+    assert "await model.loadAtStartup(seedGrounds: !recoveryMode)" in app
+    assert "enter && state.startupLoaded" in app
+    assert "if showMain, let state" in app
+    assert "Безопасный режим" in app
+    assert "hunt.launch.stage" in app
+    assert "Task.detached(priority: .utility)" in field
+    assert "hunt.startup.autoDownloadPackages" in startup
+    assert startup.index("hunt.startup.autoDownloadPackages") < startup.index("await protomaps.downloadAllAvailable()")
     assert "(recording && !paused) || navigatingRecordedTrack || monitoredGroundID != nil" in field
     assert "foregroundGPS || background" in field
     assert "manager.stopUpdatingLocation()" in field
@@ -399,3 +421,58 @@ def test_track_editor_creates_copies_atomically():
     save = field[field.index("func saveEditedTracks"):field.index("func deleteTrack")]
     assert save.index("try writeSnapshot(snapshot)") < save.index("tracks = snapshot.tracks")
     assert "Редактировать копию" in (IOS / "MainView.swift").read_text()
+
+
+def test_address_route_planner_uses_selected_origin():
+    main = (IOS / "MainView.swift").read_text()
+    assert "guard let current = origin ?? model.coordinate" in main
+    assert "origin: addressOrigin?.point" in main
+    assert "origin: plannedOrigin" in main
+    assert "refreshNextTurn(at: plannedOrigin ?? model.coordinate ?? current)" in main
+    assert "Маршрут от GPS" in main
+
+
+def test_strict_offline_cancels_owned_external_sessions_and_keeps_local_map():
+    policy = (IOS / "HuntNetworkPolicy.swift").read_text()
+    main = (IOS / "MainView.swift").read_text()
+    assert 'session.invalidateAndCancel()' in policy
+    assert 'HuntNetworkPolicy.cancelExternalRequests()' in main
+    assert 'online: effectiveOnlineMap' in main
+    assert 'HuntNetworkPolicy.offline' in (IOS / "StartupSync.swift").read_text()
+    for filename in ["WeatherGridService.swift","WeatherService.swift","OfflineAddressIndex.swift","HostingOfflineDownloads.swift","ProtomapsOfflineStore.swift","BoundaryDownloader.swift","WildlifeUpdater.swift","GBIFDiscovery.swift","ProtomapsAssets.swift","ValhallaLocalEngine.swift"]:
+        source = (IOS / filename).read_text()
+        assert 'URLSession.shared.data(' not in source, filename
+        assert 'URLSession.shared.download(' not in source, filename
+        assert 'HuntNetworkPolicy.requireOnline()' in source, filename
+
+
+def test_satellite_requires_explicit_local_pack_and_legacy_downloads_use_policy():
+    tiles = (IOS / "OfflineTiles.swift").read_text()
+    main = (IOS / "MainView.swift").read_text()
+    assert 'layers.contains("satellite")' in tiles
+    assert 'maps.satellitePaths' in main
+    assert 'URLSession.shared.data(' not in tiles
+    assert 'SavedRouteIntent.clear()' in main
+
+
+def test_address_catalog_uses_own_cloud_and_resume_is_host_bound():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[2] / "iOS/HuntMap/OfflineAddressIndex.swift").read_text(encoding="utf-8")
+    assert "https://maps.qaztrail.kz/addresses-v2/catalog.json" in source
+    assert "response.url?.host == catalogURL.host" in source
+    assert 'databaseURL.absoluteString + "|" + catalog.sha256' in source
+    assert "resumeHash == resumeIdentity" in source
+    assert "HuntNetworkPolicy.requireOnline()" in source
+    assert "actual == catalog.sha256.lowercased()" in source
+
+
+def test_satellite_static_catalog_contract():
+    store = (IOS / "OfflineTiles.swift").read_text()
+    ui = (IOS / "OfflineManagerScreen.swift").read_text()
+    assert "https://maps.qaztrail.kz/satellite/" in store
+    assert "catalog.packages.allSatisfy" in store
+    assert "satelliteURL == nil" in store
+    assert "PackTransfer.validate" in store
+    assert "HuntNetworkPolicy.requireOnline()" in store
+    assert "satelliteCatalog" in ui
+    assert "tiles.installSatellite(item)" in ui

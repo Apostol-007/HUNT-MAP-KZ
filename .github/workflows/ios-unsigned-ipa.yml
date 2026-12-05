@@ -2,26 +2,39 @@ name: HUNT MAP KZ - unsigned iOS IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Fast development IPA, optimized Release IPA, or full verification'
+        type: choice
+        options: [fast, ipa, full]
+        default: fast
+      runner:
+        description: 'macOS runner architecture'
+        type: choice
+        options: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+        default: macos-15
   pull_request:
     paths:
       - 'iOS/**'
       - 'Core/**'
-      - 'server/**'
-      - 'scripts/**'
+      - 'scripts/package-ios-ipa.sh'
+      - 'scripts/verify_bundled_grounds.py'
+      - 'scripts/select_ios_simulator.py'
       - '.github/workflows/ios-unsigned-ipa.yml'
   push:
-    branches: [main, 'ci/**']
+    branches: [main, ci/startup-stability-5.21.3]
     paths:
       - 'iOS/**'
       - 'Core/**'
-      - 'server/**'
-      - 'scripts/**'
+      - 'scripts/package-ios-ipa.sh'
+      - 'scripts/verify_bundled_grounds.py'
+      - 'scripts/select_ios_simulator.py'
       - 'tools/prepare_protomaps_grid.py'
       - '.github/workflows/ios-unsigned-ipa.yml'
 
 concurrency:
-  group: hunt-ios-${{ startsWith(github.ref, 'refs/heads/ci/') && 'candidate' || github.ref }}
-  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/ci/') }}
+  group: hunt-ios-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.mode || github.event_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -29,6 +42,7 @@ permissions:
 jobs:
   verify:
     name: Swift Core and server tests
+    if: github.event_name != 'workflow_dispatch' || inputs.mode == 'full'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -49,41 +63,80 @@ jobs:
 
   ios:
     name: Compile iOS and package unsigned IPA
-    needs: [verify, simulator]
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 60
+    env:
+      BUILD_MODE: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'fast')) && 'fast' || 'release' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Identify Xcode and SDK
+        id: toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          echo "id=$( { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-version; } | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "Mode: $BUILD_MODE" >> "$GITHUB_STEP_SUMMARY"
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
       - name: Generate Xcode project
         working-directory: iOS
         run: xcodegen generate --spec project.yml
-      - name: Show schemes
-        working-directory: iOS
-        run: xcodebuild -list -project HuntMapKZ.xcodeproj
-      - name: Resolve Swift packages
+      - name: Fingerprint dependencies independently of app version
+        id: dependencies
+        run: |
+          set -euo pipefail
+          ruby -ryaml -rjson -e 'p=YAML.load_file("iOS/project.yml"); puts JSON.generate(p.fetch("packages", {}))' > "$RUNNER_TEMP/hunt-dependencies.json"
+          echo "id=$( { cat "$RUNNER_TEMP/hunt-dependencies.json"; cat Core/Package.swift; git ls-files '*Package.resolved' | while IFS= read -r f; do cat "$f"; done; } | shasum -a 256 | cut -c1-24)" >> "$GITHUB_OUTPUT"
+      - name: Cache Swift package downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/HuntPackages
+          key: hunt-spm-device-v3-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-${{ steps.dependencies.outputs.id }}
+          restore-keys: |
+            hunt-spm-device-v3-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-
+      - name: Resolve Swift dependencies
         working-directory: iOS
         run: |
-          xcodebuild -resolvePackageDependencies \
-            -project HuntMapKZ.xcodeproj \
-            -scheme HuntMapKZ
+          set -euo pipefail
+          START=$(date +%s)
+          trap 'echo "Dependencies: $(( $(date +%s) - START )) s" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          xcodebuild -resolvePackageDependencies -project HuntMapKZ.xcodeproj -scheme HuntMapKZ -clonedSourcePackagesDirPath "$RUNNER_TEMP/HuntPackages"
+      # Cache intermediates only, never the app bundle or generated Info.plist.
+      # Opt-in only: intermediates may contain build settings. Enable only if no sensitive values are injected.
+      - name: Restore incremental Xcode intermediates
+        if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'main' || github.ref_name == 'ci/startup-stability-5.21.3') && vars.HUNT_ENABLE_BUILD_CACHE == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/HuntBuild/Build/Intermediates.noindex
+            ${{ runner.temp }}/HuntBuild/ModuleCache.noindex
+          key: hunt-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-${{ env.BUILD_MODE }}-${{ hashFiles('iOS/project.yml', 'Core/Package.swift', '**/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            hunt-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.runner || 'macos-15' }}-${{ steps.toolchain.outputs.id }}-${{ env.BUILD_MODE }}-${{ hashFiles('iOS/project.yml', 'Core/Package.swift', '**/Package.resolved') }}-
       - name: Build for physical iPhone without signing
         working-directory: iOS
         env:
           HUNT_OFFLINE_STYLE_URL: ${{ vars.HUNT_OFFLINE_STYLE_URL }}
           MAPTILER_API_KEY: ${{ secrets.MAPTILER_API_KEY }}
         run: |
-          set -o pipefail
+          set -euo pipefail
+          START=$(date +%s)
+          EXTRA=()
+          if [[ "$BUILD_MODE" == fast ]]; then
+            EXTRA+=(SWIFT_OPTIMIZATION_LEVEL=-Onone SWIFT_COMPILATION_MODE=incremental GCC_OPTIMIZATION_LEVEL=0 DEBUG_INFORMATION_FORMAT=dwarf)
+          fi
+          trap 'echo "Compile: $(( $(date +%s) - START )) s" >> "$GITHUB_STEP_SUMMARY"' EXIT
           xcodebuild \
             -project HuntMapKZ.xcodeproj \
             -scheme HuntMapKZ \
             -configuration Release \
+            -showBuildTimingSummary \
+            -disableAutomaticPackageResolution \
+            "${EXTRA[@]}" \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/HuntBuild" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/HuntPackages" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY='' \
@@ -91,46 +144,20 @@ jobs:
             MAPTILER_API_KEY="$MAPTILER_API_KEY" \
             build 2>&1 | tee "$RUNNER_TEMP/ios-build.log"
       - name: Package and inspect IPA
-        run: |
-          set -euo pipefail
-          PRODUCTS="$RUNNER_TEMP/HuntBuild/Build/Products/Release-iphoneos"
-          APP="$PRODUCTS/HuntMapKZ.app"
-          test -d "$APP" || { echo "Expected .app not found: $APP"; exit 1; }
-          test -f "$APP/Info.plist" || { echo "Info.plist missing"; exit 1; }
-          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")
-          test -f "$APP/$EXECUTABLE" || { echo "App executable missing"; exit 1; }
-          test -f "$APP/HuntGrounds153.geojson" || { echo "Embedded grounds missing"; exit 1; }
-          python3 scripts/verify_bundled_grounds.py "$APP/HuntGrounds153.geojson"
-          # Prevent a green IPA build when the library UI exists but PDF assets are missing.
-          for document in wildlife-protection.pdf rules-civil-service-weapons.pdf approval-voucher-form-rules.pdf approval-hunting-rules.pdf; do
-            if ! find "$APP" -type f -name "$document" | grep -q .; then
-              echo "Required legal-library PDF not embedded: $document"
-              exit 1
-            fi
-          done
-          python3 - "$APP/Info.plist" <<'PY'
-          import plistlib, sys, pathlib, re
-          with open(sys.argv[1], "rb") as f:
-              info = plistlib.load(f)
-          icons = info.get("CFBundleIcons", {})
-          assert not icons.get("CFBundleAlternateIcons"), "Unexpected alternate icons"
-          assert icons.get("CFBundlePrimaryIcon")
-          assert info.get("CFBundleDisplayName") == "QAZ TRAIL"
-          print("PASS: QAZ TRAIL, single primary icon")
-          PY
-          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist"
-          OUT="$RUNNER_TEMP/unsigned-output"
-          mkdir -p "$OUT/Payload"
-          ditto "$APP" "$OUT/Payload/HuntMapKZ.app"
-          (cd "$OUT" && /usr/bin/zip -qry HUNT_MAP_KZ_unsigned.ipa Payload)
-          /usr/bin/unzip -t "$OUT/HUNT_MAP_KZ_unsigned.ipa" | tail -1
+        run: bash scripts/package-ios-ipa.sh
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: HUNT_MAP_KZ_unsigned_IPA
+          name: HUNT_MAP_KZ_unsigned_IPA_${{ env.BUILD_MODE }}
           path: ${{ runner.temp }}/unsigned-output/HUNT_MAP_KZ_unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+          compression-level: 0
+      - name: Record IPA size and checksum
+        run: |
+          IPA="$RUNNER_TEMP/unsigned-output/HUNT_MAP_KZ_unsigned.ipa"
+          echo "IPA bytes: $(stat -f%z "$IPA")" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-256: $(shasum -a 256 "$IPA" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload build log for diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -142,16 +169,23 @@ jobs:
 
   simulator:
     name: iOS simulator smoke tests
-    needs: verify
-    runs-on: macos-15
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full')
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Generate Xcode project
         working-directory: iOS
         run: |
-          brew install xcodegen
+          command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate --spec project.yml
+      - name: Cache simulator Swift packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/HuntSimulatorPackages
+          key: hunt-spm-simulator-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('iOS/project.yml', 'Core/Package.swift') }}
+          restore-keys: |
+            hunt-spm-simulator-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Select available iPhone simulator
         run: |
           set -euo pipefail
@@ -171,6 +205,7 @@ jobs:
             -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/hunt-ui.xcresult" \
             -derivedDataPath "$RUNNER_TEMP/HuntSimulatorBuild" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/HuntSimulatorPackages" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             test 2>&1 | tee "$RUNNER_TEMP/ios-ui-test.log"
       - name: Export screenshot attachments

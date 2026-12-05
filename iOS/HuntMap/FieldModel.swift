@@ -40,7 +40,10 @@ struct Track: Identifiable, Codable {
             speed:fix.speedMetersPerSecond,segmentStart:fix.segmentStart ?? false)
     }
     var statistics: TrackStatistics {
-        cachedStatistics ?? TrackStatistics.calculate(fixes.map(Self.sample))
+        if let cachedStatistics { return cachedStatistics }
+        var result = TrackStatistics()
+        for (a, b) in zip(fixes, fixes.dropFirst()) { result.append(from: Self.sample(a), to: Self.sample(b)) }
+        return result
     }
     mutating func cacheStatistics() { cachedStatistics = statistics }
     mutating func appendFix(_ fix: TrackFix) {
@@ -85,6 +88,7 @@ struct LocalData: Codable {
     @Published private(set) var fieldFixTime: Date?
     @Published private(set) var fieldSpeed: Double?
     @Published private(set) var fieldAltitude: Double?
+    @Published private(set) var fieldVerticalAccuracy: Double?
     @Published private(set) var fieldHeading: Double?
     @Published private(set) var fieldHeadingIsTrue = false
     @Published private(set) var fieldCourse: Double?
@@ -95,7 +99,9 @@ struct LocalData: Codable {
     @Published private(set) var navigatingRecordedTrack = false
     @Published private(set) var recordedGuidanceResult: TrackReturnTracker.Result?
     private var recordedTracker: TrackReturnTracker?
-    private let navigationVoice = NavigationVoice()
+    private lazy var navigationVoice = NavigationVoice()
+    func speakRouteInstruction(_ message: String) { navigationVoice.speakRoute(message) }
+    func silenceRouteVoice() { navigationVoice.reset() }
     @discardableResult
     func beginRecordedGuidance(points: [GeoPoint]) -> Bool {
         guard let tracker = TrackReturnTracker(points: points) else { return false }
@@ -119,6 +125,11 @@ struct LocalData: Codable {
         }
     }
     @Published var paused = false
+    @Published private(set) var automaticallyPaused = false
+    private var stationarySince: Date?
+    private var movementSince: Date?
+    private var stationaryAnchor: GeoPoint?
+    private var autoPauseEnabled: Bool { UserDefaults.standard.bool(forKey: "hunt.track.autoPause") }
     @Published var status = "GPS не запущен"
     @Published var lastWarning = "Границы не загружены"
     @Published var zones: [GeoZone] = [] { didSet { groundGeometryRevision &+= 1 } }
@@ -126,6 +137,7 @@ struct LocalData: Codable {
     @Published private(set) var groundRevisions: [GroundRevision] = []
     private var deletedGroundIDs: Set<String> = []
     private var fieldStorageReadable = true
+    @Published private(set) var startupLoaded = false
     @Published var strictOffline = true
     @Published var gpsAuthorization = "не определено"
     @Published var lastError = ""
@@ -137,6 +149,9 @@ struct LocalData: Codable {
         reconcileGPS()
     }
     private func reconcileGPS() {
+        let power = UserDefaults.standard.string(forKey: "hunt.gps.power") ?? "outdoor"
+        manager.desiredAccuracy = navigatingRecordedTrack || power == "navigation" ? kCLLocationAccuracyBest : (power == "expedition" ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyBest)
+        manager.distanceFilter = navigatingRecordedTrack || power == "navigation" ? 3 : (power == "expedition" ? 15 : 5)
         let authorized = manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse
         let background = manager.authorizationStatus == .authorizedAlways && needsContinuousGPS
         manager.allowsBackgroundLocationUpdates = background
@@ -167,8 +182,7 @@ struct LocalData: Codable {
         manager.delegate=self
         manager.desiredAccuracy=kCLLocationAccuracyBest
         manager.distanceFilter=5
-        load()
-        loadBundledGrounds()
+        // Root view starts loading only after the first SwiftUI frame.
     }
     private func loadBundledGrounds() {
         guard fieldStorageReadable else { return }
@@ -266,6 +280,7 @@ struct LocalData: Codable {
         }
         currentTrack=track
         recording=true;paused=false
+        automaticallyPaused=false;stationarySince=nil;movementSince=nil;stationaryAnchor=nil
         // Background updates are enabled ONLY after Always authorization; foreground-only
         // recording must never terminate the app because the user denied Always access.
         if manager.authorizationStatus == .authorizedAlways {
@@ -277,7 +292,12 @@ struct LocalData: Codable {
     }
     func togglePause() {
         guard recording, fieldStorageReadable else { return }
+        if automaticallyPaused {
+            automaticallyPaused = false
+            paused = true
+        }
         paused.toggle()
+        stationarySince=nil;movementSince=nil;stationaryAnchor=nil
         newSegment=true
         if !paused { recoveredSession=false }
         lastFix = nil // A paused interval must not create a jump when recording resumes.
@@ -306,6 +326,7 @@ struct LocalData: Codable {
         catch { lastError = "Маршрут сохранён; журнал не удалён: " + error.localizedDescription }
         recoveredSession=false;newSegment=true
         currentTrack=nil;recording=false;paused=false
+        automaticallyPaused=false;stationarySince=nil;movementSince=nil;stationaryAnchor=nil
         lastFix=nil
         if manager.allowsBackgroundLocationUpdates && !navigatingRecordedTrack && monitoredGroundID == nil { manager.allowsBackgroundLocationUpdates=false }
         reconcileGPS()
@@ -466,17 +487,22 @@ struct LocalData: Codable {
               fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
               Date().timeIntervalSince(fix.timestamp) >= -5,
               Date().timeIntervalSince(fix.timestamp) < 30 else {return}
+        if let previous = fieldFixTime, fix.timestamp <= previous { return }
         let p=GeoPoint(fix.coordinate.latitude,fix.coordinate.longitude)
         guard p.valid else {return}
-        coordinate=p;accuracy=fix.horizontalAccuracy
+        accuracy=fix.horizontalAccuracy
         fieldFixTime = fix.timestamp
         fieldSpeed = fix.speed >= 0 && fix.speed.isFinite ? fix.speed * 3.6 : nil
         fieldAltitude = fix.verticalAccuracy >= 0 && fix.altitude.isFinite ? fix.altitude : nil
+        fieldVerticalAccuracy = fieldAltitude == nil ? nil : fix.verticalAccuracy
         fieldCourse = fix.course >= 0 && fix.course.isFinite ? fix.course : nil
+        coordinate=p
+        SafetyMonitoring.shared.submit(fix)
         status="GPS ±\(Int(fix.horizontalAccuracy)) м"
         checkSelectedGround(fix, point: p)
         updateRecordedGuidance(fix, position: p)
-        if recording && !paused && fieldStorageReadable {
+        updateAutomaticPause(fix, position: p)
+        if recording && !paused && !automaticallyPaused && fieldStorageReadable {
             if !newSegment, let last=lastFix, fix.timestamp.timeIntervalSince(last.timestamp)<1 {return}
             if !newSegment, let last=lastFix {
                 let dt=fix.timestamp.timeIntervalSince(last.timestamp)
@@ -512,7 +538,43 @@ struct LocalData: Codable {
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:UUID().uuidString,content:notification,trigger:nil))
         }
     }
+    private func updateAutomaticPause(_ fix: CLLocation, position: GeoPoint) {
+        guard recording, !paused, autoPauseEnabled else {
+            if automaticallyPaused { newSegment = true; lastFix = nil }
+            automaticallyPaused = false
+            stationarySince = nil; movementSince = nil; stationaryAnchor = nil
+            return
+        }
+        guard fix.horizontalAccuracy <= 20, fix.speed.isFinite, fix.speed >= 0 else {
+            stationarySince = nil; movementSince = nil
+            return
+        }
+        if automaticallyPaused {
+            if fix.speed >= 1.2 {
+                if movementSince == nil { movementSince = fix.timestamp }
+                if let since = movementSince, fix.timestamp.timeIntervalSince(since) >= 5 {
+                    automaticallyPaused = false
+                    newSegment = true; lastFix = nil
+                    stationarySince = nil; movementSince = nil; stationaryAnchor = nil
+                }
+            } else { movementSince = nil }
+        } else if fix.speed <= 0.5 {
+            if stationarySince == nil || stationaryAnchor.map({ GeoMath.meters($0, position) > 20 }) == true {
+                stationarySince = fix.timestamp; stationaryAnchor = position
+            }
+            if let since = stationarySince, fix.timestamp.timeIntervalSince(since) >= 30 {
+                automaticallyPaused = true
+                newSegment = true; lastFix = nil
+            }
+        } else { stationarySince = nil; stationaryAnchor = nil }
+        if automaticallyPaused { status = "Автопауза: ожидание движения" }
+    }
+
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if (error as NSError).domain == "kCLErrorDomain" && (error as NSError).code == 0 {
+            if coordinate == nil { status = "Ожидание GPS-сигнала" }
+            return
+        }
         status = "Ошибка GPS: \(error.localizedDescription)"
         lastError = status
         AppDiagnosticLog.shared.recordError(subsystem: "GPS",
@@ -527,7 +589,15 @@ struct LocalData: Codable {
         LocalData(markers:markers,tracks:tracks,pendingTrack:currentTrack,zones:zones,
                   groundRevisions:groundRevisions,deletedGroundIDs:deletedGroundIDs)
     }
+    /// Creating a snapshot is read-only and is safe during navigation or recording.
+    /// Restoring is destructive and must retain the stricter session checks.
+    func validateBackupSource() throws {
+        guard startupLoaded, fieldStorageReadable else {
+            throw NSError(domain:"HuntBackup",code:2,userInfo:[NSLocalizedDescriptionKey:"Данные ещё загружаются или повреждены. Исходные файлы сохранены."])
+        }
+    }
     func validateBackupTarget() throws {
+        try validateBackupSource()
         if recording || currentTrack != nil || navigatingRecordedTrack || monitoredGroundID != nil {
             throw NSError(domain:"HuntBackup",code:1,userInfo:[NSLocalizedDescriptionKey:"Завершите запись, навигацию и контроль границ перед восстановлением"])
         }
@@ -542,36 +612,53 @@ struct LocalData: Codable {
         markers=data.markers;tracks=data.tracks.map { track in var item = track; item.cacheStatistics(); return item };zones=data.zones
         groundRevisions=data.groundRevisions ?? [];deletedGroundIDs=data.deletedGroundIDs ?? []
     }
-    private func load() {
-        guard FileManager.default.fileExists(atPath:documentURL.path) else { return }
-        let obj: LocalData
-        do { obj = try JSONDecoder().decode(LocalData.self,from:Data(contentsOf:documentURL)) }
-        catch { fieldStorageReadable = false; lastError = "Не удалось прочитать field.json. Исходный файл защищён от перезаписи."; return }
-        markers=obj.markers;tracks=obj.tracks.map { track in var item = track; item.cacheStatistics(); return item };zones=obj.zones
-        groundRevisions = obj.groundRevisions ?? []
-        deletedGroundIDs = obj.deletedGroundIDs ?? []
-        // Resume explicitly: never record a straight line over a process interruption.
-        if let pending=obj.pendingTrack {
-            if tracks.contains(where:{$0.id==pending.id}) {
-                persist()
-                return
+    /// Decode and rebuild track caches away from the UI thread. Do not expose
+    /// editing controls until the existing snapshot and journal are restored.
+    func loadAtStartup(seedGrounds: Bool = true) async {
+        guard !startupLoaded else { return }
+        let url = documentURL
+        defer { startupLoaded = true; if seedGrounds { loadBundledGrounds() } }
+        do {
+            let result = try await Task.detached(priority: .utility) { () -> (LocalData?, Bool, String?) in
+                guard FileManager.default.fileExists(atPath: url.path) else { return (nil, false, nil) }
+                var obj = try JSONDecoder().decode(LocalData.self, from: Data(contentsOf: url, options: .mappedIfSafe))
+                for i in obj.tracks.indices { obj.tracks[i].cacheStatistics() }
+                var warning: String?
+                if var pending = obj.pendingTrack {
+                    if obj.tracks.contains(where: { $0.id == pending.id }) {
+                        obj.pendingTrack = nil
+                    } else {
+                        let directory = url.deletingLastPathComponent().appendingPathComponent("TrackJournal", isDirectory: true)
+                            .appendingPathComponent(pending.id.uuidString, isDirectory: true)
+                        do {
+                            let extra = try TrackPointJournal.recover(TrackFix.self, after: pending.fixes.count, directory: directory)
+                            pending.fixes.append(contentsOf: extra)
+                        } catch { warning = error.localizedDescription }
+                        pending.cacheStatistics()
+                        obj.pendingTrack = pending
+                    }
+                }
+                return (obj, obj.pendingTrack != nil, warning)
+            }.value
+            guard let obj = result.0 else { return }
+            markers = obj.markers; tracks = obj.tracks; zones = obj.zones
+            if !zones.isEmpty && lastWarning == "Границы не загружены" {
+                lastWarning = "Загружено контуров: \(zones.count); юридические границы не подтверждены"
             }
-            var recovered = pending
-            do {
-                let extra = try TrackPointJournal.recover(TrackFix.self, after: pending.fixes.count, directory: journalDirectory(pending.id))
-                recovered.fixes.append(contentsOf: extra)
-            } catch {
-                // Never overwrite a damaged journal or silently archive an incomplete track.
+            groundRevisions = obj.groundRevisions ?? []
+            deletedGroundIDs = obj.deletedGroundIDs ?? []
+            if let warning = result.2 {
                 fieldStorageReadable = false
-                lastError = "Журнал маршрута повреждён; исходные файлы сохранены: " + error.localizedDescription
+                lastError = "Журнал маршрута повреждён; исходные файлы сохранены: " + warning
             }
-            recovered.cacheStatistics()
-            currentTrack=recovered
-            recording=true
-            paused=true
-            recoveredSession=true
-            newSegment=true
-            lastWarning="Незавершённая запись восстановлена на паузе. Продолжите или завершите маршрут."
+            if result.1, let pending = obj.pendingTrack {
+                currentTrack = pending; recording = true; paused = true
+                recoveredSession = true; newSegment = true
+                lastWarning = "Незавершённая запись восстановлена на паузе."
+            }
+        } catch {
+            fieldStorageReadable = false
+            lastError = "Не удалось прочитать field.json. Исходный файл защищён от перезаписи."
         }
     }
     private func writeSnapshot(_ data: LocalData) throws {
