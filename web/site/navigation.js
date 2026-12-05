@@ -26,6 +26,6 @@ $("nav3D").onclick=()=>{perspective=!perspective;$("nav3D").setAttribute("aria-p
 $("navStart").onclick=begin;$("navStop").onclick=stop;$("navFollow").onclick=()=>{follow=!follow;$("navFollow").setAttribute("aria-pressed",String(follow))};$("navVoice").onclick=()=>{voice=!voice;$("navVoice").setAttribute("aria-pressed",String(voice));if(!voice&&"speechSynthesis" in window)speechSynthesis.cancel()};
 $("routeSave").onclick=()=>{if(!trip)return;try{localStorage.setItem(routeKey,JSON.stringify(trip));message("Маршрут сохранён для офлайн-ведения")}catch{message("Не удалось сохранить маршрут")}};
 $("routeRestore").onclick=()=>{if(!loaded)return;try{const t=JSON.parse(localStorage.getItem(routeKey)||"null");if(!t)throw Error("Нет сохранённого маршрута");prepare(t);invalidateRoute();routes=[t];drawRoute(0);message("Сохранённый маршрут открыт")}catch(e){message(e.message)}};
-window.qazNav={paint,fix,reset,select,stop};
+window.qazNav={paint,fix,reset,select,stop,currentTrip:()=>trip};
 setInterval(()=>{carInfo();if(active&&Date.now()-lastFix>30000)$("navDeviation").textContent="Нет свежего GPS"},1000);carInfo();
 })();
