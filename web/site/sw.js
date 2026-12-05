@@ -1,6 +1,6 @@
 "use strict";
-const SHELL="qaz-shell-v6.0",DATA="qaz-map-data-v1",MAX=3500;
-const assets=["/","/index.html","/style.css?v=6.0","/map.js?v=6.0","/field.js?v=3.2","/offline.js?v=4.0","/vendor/maplibre-gl.js","/vendor/maplibre-gl.css","/manifest.webmanifest","/icon.svg","/grounds-bundled.geojson","/route-ui.js?v=5.3","/navigation.js?v=5.8","/weather.js?v=5.1","/weather-motion.js?v=5.1","/offline-routing.js?v=5.9","/routing-worker.js?v=5.9","/address-regions.js?v=5.5","/expedition.js?v=5.7","/terrain-core.js?v=6.0","/field-pro.js?v=6.0"];
+const SHELL="qaz-shell-v6.1",DATA="qaz-map-data-v1",MAX=3500;
+const assets=["/","/index.html","/style.css?v=6.1","/map.js?v=6.1","/field.js?v=6.1","/offline.js?v=4.0","/vendor/maplibre-gl.js","/vendor/maplibre-gl.css","/manifest.webmanifest","/icon.svg","/grounds-bundled.geojson","/route-ui.js?v=5.3","/navigation.js?v=5.8","/weather.js?v=6.1","/weather-motion.js?v=5.1","/offline-routing.js?v=5.9","/routing-worker.js?v=5.9","/address-regions.js?v=5.5","/expedition.js?v=5.7","/terrain-core.js?v=6.0","/field-pro.js?v=6.0","/astro-core.js?v=6.1","/astro-ui.js?v=6.1"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(SHELL).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith("qaz-shell-")&&k!==SHELL)await caches.delete(k);await self.clients.claim()})()));
 function allowed(u){return u.origin===self.location.origin&&(/^\/v1\/web\/(satellite\/|coverage$)|^\/v1\/catalog\/grounds$|^\/v1\/grounds\//.test(u.pathname))||u.protocol==="https:"&&u.hostname==="tiles.openfreemap.org"}
