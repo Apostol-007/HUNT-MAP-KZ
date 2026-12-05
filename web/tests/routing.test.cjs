@@ -15,3 +15,6 @@ test("4x4 cannot use foot-only or private roads",()=>{for(const properties of [{
 test("4x4 respects one way",()=>{const g=graph(fc(line([[76,43],[76.01,43]],{highway:"track",oneway:"yes"})),"offroad");assert.throws(()=>path(g,[76.008,43],[76.002,43]))});
 test("car avoids rough route when paved alternative exists",()=>{const a=[76,43],b=[76.01,43],c=[76.005,43.002],d=fc(line([a,b],{highway:"track",surface:"dirt"}),line([a,c,b],{highway:"residential",surface:"asphalt"}));assert.equal(path(graph(d,"auto"),a,b).length,3);assert.equal(path(graph(d,"offroad"),a,b).length,2)});
 test("offroad ETA is based on physical distance",()=>{const t=route(fc(line([[76,43],[76.01,43]],{highway:"track"})),[[76.001,43],[76.009,43]],"offroad").trip;assert.equal(t.mode,"offroad");assert.ok(Math.abs(t.summary.time-t.summary.length*180)<.01)});
+
+test("overlapping identical packs deduplicate edges",()=>{const p=fc(line([[76,43],[76.01,43]]));const g=graph([p,p],"auto");assert.equal(g.segments.length,1);assert.equal(g.edges[0].length,1);assert.equal(g.edges[1].length,1)});
+test("A star retains weighted road choice",()=>{const a=[76,43],b=[76.01,43],c=[76.005,43.002];const d=fc(line([a,b],{highway:"track"}),line([a,c,b]));assert.equal(path(graph(d,"auto"),a,b).length,3)});
