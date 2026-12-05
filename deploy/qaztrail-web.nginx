@@ -15,6 +15,7 @@ server {
  root /var/www/qaztrail;
  index index.html;
  location / { try_files $uri $uri/ =404; }
+ location = /v1/web/address-region { access_log off; limit_req zone=qazroute burst=2 nodelay; proxy_read_timeout 20s; proxy_pass http://127.0.0.1:18765; }
  location = /v1/web/search { access_log off; limit_req zone=qazsearch burst=5 nodelay; proxy_pass http://127.0.0.1:18765; }
  location /v1/web/satellite/ { access_log off; limit_req zone=qaztiles burst=40 nodelay; proxy_pass http://127.0.0.1:18765; }
  location = /v1/web/coverage { proxy_pass http://127.0.0.1:18765; }
