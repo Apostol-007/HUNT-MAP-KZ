@@ -10,3 +10,8 @@ test("trip is marked offline",()=>{const t=route(fc(line([[76,43],[76.01,43]])),
 
 test("adjacent packages connect at shared node",()=>{const g=graph([fc(line([[76,43],[76.01,43]])),fc(line([[76.01,43],[76.02,43]]))],"auto");assert.equal(path(g,[76.001,43],[76.019,43]).length,3)});
 test("separate packages do not invent links",()=>{const g=graph([fc(line([[76,43],[76.01,43]])),fc(line([[76.011,43],[76.02,43]]))],"auto");assert.throws(()=>path(g,[76.001,43],[76.019,43]))});
+
+test("4x4 cannot use foot-only or private roads",()=>{for(const properties of [{highway:"footway"},{highway:"track",access:"private"},{highway:"track",motor_vehicle:"no"},{highway:"track",smoothness:"impassable"},{highway:"track",ford:"yes"}])assert.throws(()=>graph(fc(line([[76,43],[76.01,43]],properties)),"offroad"))});
+test("4x4 respects one way",()=>{const g=graph(fc(line([[76,43],[76.01,43]],{highway:"track",oneway:"yes"})),"offroad");assert.throws(()=>path(g,[76.008,43],[76.002,43]))});
+test("car avoids rough route when paved alternative exists",()=>{const a=[76,43],b=[76.01,43],c=[76.005,43.002],d=fc(line([a,b],{highway:"track",surface:"dirt"}),line([a,c,b],{highway:"residential",surface:"asphalt"}));assert.equal(path(graph(d,"auto"),a,b).length,3);assert.equal(path(graph(d,"offroad"),a,b).length,2)});
+test("offroad ETA is based on physical distance",()=>{const t=route(fc(line([[76,43],[76.01,43]],{highway:"track"})),[[76.001,43],[76.009,43]],"offroad").trip;assert.equal(t.mode,"offroad");assert.ok(Math.abs(t.summary.time-t.summary.length*180)<.01)});
