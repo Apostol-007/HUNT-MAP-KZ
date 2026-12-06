@@ -19,6 +19,7 @@ struct FieldModeScreen: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Полевой режим").font(.headline).accessibilityIdentifier("field_screen_ready")
                         gpsStatus(at: clock.date)
+                        gnssDiagnostics(at: clock.date)
                         FieldCompass(heading: model.fieldHeading, trueNorth: model.fieldHeadingIsTrue)
                             .huntSurface()
                         metrics(at: clock.date)
@@ -73,6 +74,26 @@ struct FieldModeScreen: View {
                 .font(.subheadline.bold())
             Spacer()
         }.huntSurface()
+    }
+    private func gnssDiagnostics(at now: Date) -> some View {
+        DisclosureGroup("GNSS · диагностика") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Разрешение: " + model.fieldPermissionLabel)
+                Text("Фоновая сессия: " + (model.backgroundGPSReady ? "Разрешена и активирована" : "Не активирована"))
+                if model.fieldPermissionLabel == "При использовании" {
+                    Button("Разрешить фоновую геолокацию") { model.requestBackgroundGPS() }.buttonStyle(.bordered)
+                }
+                Text("Точная геопозиция: " + (model.fieldReducedAccuracy ? "Ограничена iOS" : "Не ограничена настройкой iOS"))
+                Text("Источник: " + (fresh(now) ? model.fieldSource : "Нет свежей позиции"))
+                Text("Возраст: " + (fresh(now) ? model.fieldFixTime.map { String(Int(max(0, now.timeIntervalSince($0)))) + " с" } ?? "—" : "—"))
+                Text("Вертикальная точность: " + fieldNumber(fresh(now) ? model.fieldVerticalAccuracy : nil, digits: 1) + " м")
+                Text("Точность скорости: " + fieldNumber(fresh(now) ? model.fieldSpeedAccuracy : nil, digits: 1) + " км/ч")
+                Text("Курс: " + fieldNumber(fresh(now) ? model.fieldCourse : nil, digits: 0) + "°")
+                Text("Точность курса: " + fieldNumber(fresh(now) ? model.fieldCourseAccuracy : nil, digits: 0) + "°")
+                Text("GPS, ГЛОНАСС, Galileo, BeiDou и другие системы используются по возможностям устройства. Core Location не раскрывает состав спутников и может использовать Wi-Fi или мобильную сеть.")
+                    .foregroundStyle(HuntReference.muted)
+            }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+        }.huntSurface().accessibilityIdentifier("gnss_diagnostics")
     }
     private func metrics(at now: Date) -> some View {
         let valid = fresh(now)

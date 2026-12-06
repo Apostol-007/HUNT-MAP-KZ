@@ -33,6 +33,7 @@ struct OfflineMapView: UIViewRepresentable {
     var followsGPS = false
     var followPosition: GeoPoint? = nil
     var followFixTime: Date? = nil
+    var navigationZoom: Double? = nil
     var courseUp = false
     var gpsCourse: Double? = nil
     var centerRequest: Int = 0
@@ -48,14 +49,25 @@ struct OfflineMapView: UIViewRepresentable {
     var onMarkerTap: (UUID) -> Void = { _ in }
     var onViewportChanged: ([Double]) -> Void = { _ in }
 
+    private var resolvedStyleURL: URL {
+        if online {
+            return mapStyle == MapBasemap.protomaps.rawValue ? (protomapsOnlineStyleURL ?? selectedStyle) : selectedStyle
+        }
+        if mapStyle == MapBasemap.satellite.rawValue { return OfflineMapStyle.url }
+        if mapStyle == MapBasemap.hybrid.rawValue && !tileFiles.isEmpty {
+            return protomapsHybridStyleURL ?? protomapsOfflineStyleURL ?? OfflineMapStyle.url
+        }
+        return protomapsOfflineStyleURL ?? OfflineMapStyle.url
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(selectedZone: $selectedZone) }
 
     func makeUIView(context: Context) -> UIView {
         let container = UIView(frame: .zero)
         container.clipsToBounds = true
-        let styleURL = online ? (mapStyle == MapBasemap.protomaps.rawValue ? (protomapsOnlineStyleURL ?? selectedStyle) : selectedStyle)
-                              : (mapStyle == MapBasemap.hybrid.rawValue && !tileFiles.isEmpty ? (protomapsHybridStyleURL ?? protomapsOfflineStyleURL ?? OfflineMapStyle.url) : (protomapsOfflineStyleURL ?? OfflineMapStyle.url))
+        let styleURL = resolvedStyleURL
         let view = MLNMapView(frame: .zero, styleURL: styleURL)
+        context.coordinator.requestedStyleURL = styleURL
         view.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(view)
         NSLayoutConstraint.activate([
@@ -118,18 +130,8 @@ struct OfflineMapView: UIViewRepresentable {
 
     func updateUIView(_ container: UIView, context: Context) {
         guard let view = context.coordinator.map else { return }
-        let requestedOnline = online
-        let targetStyle = requestedOnline ? (mapStyle == MapBasemap.protomaps.rawValue ? (protomapsOnlineStyleURL ?? selectedStyle) : selectedStyle)
-                                          : (mapStyle == MapBasemap.hybrid.rawValue && !tileFiles.isEmpty ? (protomapsHybridStyleURL ?? protomapsOfflineStyleURL ?? OfflineMapStyle.url) : (protomapsOfflineStyleURL ?? OfflineMapStyle.url))
-        if view.styleURL != targetStyle {
-            view.styleURL = targetStyle
-        }
-        context.coordinator.zones = zones
-        context.coordinator.onMapTap = onMapTap
-        context.coordinator.measurementActive = measurementActive
-        context.coordinator.updateMeasurement(view, points: measurementPoints, closed: measurementClosed)
-        context.coordinator.onMarkerTap = onMarkerTap
-        context.coordinator.onViewportChanged = onViewportChanged
+        let targetStyle = resolvedStyleURL
+        // Update delegate state before a style change can trigger a callback.
         let needsRoadRefresh = context.coordinator.isOffline != !online ||
                                context.coordinator.routingGeneration != routingGeneration
         context.coordinator.isOffline = !online
@@ -139,6 +141,16 @@ struct OfflineMapView: UIViewRepresentable {
             context.coordinator.invalidateRasterLayout()
         }
         context.coordinator.routingGeneration = routingGeneration
+        if context.coordinator.requestedStyleURL != targetStyle {
+            context.coordinator.requestedStyleURL = targetStyle
+            view.styleURL = targetStyle
+        }
+        context.coordinator.zones = zones
+        context.coordinator.onMapTap = onMapTap
+        context.coordinator.measurementActive = measurementActive
+        context.coordinator.updateMeasurement(view, points: measurementPoints, closed: measurementClosed)
+        context.coordinator.onMarkerTap = onMarkerTap
+        context.coordinator.onViewportChanged = onViewportChanged
         if needsRoadRefresh {
             DispatchQueue.main.async { [weak coordinator = context.coordinator, weak view] in
                 if let coordinator, let view { coordinator.reportViewport(in: view) }
@@ -171,7 +183,7 @@ struct OfflineMapView: UIViewRepresentable {
                                                 centerRequest: centerRequest, zoomCommand: zoomCommand)
         context.coordinator.fitCountryIfNeeded(view: view, command: overviewCommand)
         context.coordinator.fitGroundIfNeeded(view: view, command: groundFitRequest, ground: zones.first(where: { $0.id == highlightedGroundID }))
-        context.coordinator.followGPS(view: view, enabled: followsGPS, position: followPosition, fixTime: followFixTime)
+        context.coordinator.followGPS(view: view, enabled: followsGPS, position: followPosition, fixTime: followFixTime, navigationZoom: navigationZoom)
         context.coordinator.applyCourse(view: view, enabled: courseUp && followsGPS, course: gpsCourse, fixTime: followFixTime)
     }
 
@@ -182,6 +194,7 @@ struct OfflineMapView: UIViewRepresentable {
             if let tilesReadyObserver { NotificationCenter.default.removeObserver(tilesReadyObserver) }
         }
         weak var map: MLNMapView?
+        var requestedStyleURL: URL?
         var windOverlay: WindParticlesOverlay?
         var fieldOverlay: WeatherFieldOverlay?
         var groundLabels: GroundLabelsOverlay?
@@ -404,6 +417,7 @@ struct OfflineMapView: UIViewRepresentable {
         private var latestFiles: [URL] = []
         private var centeredOnGPS = false
         private var lastFollowPoint: GeoPoint?
+        private var lastNavigationZoom: Double?
         private var followingGPS = false
         private var courseWasEnabled = false
         private var followValidUntil = Date.distantPast
@@ -431,21 +445,24 @@ struct OfflineMapView: UIViewRepresentable {
                            zoomLevel: 3.25, animated: true)
         }
 
-        func followGPS(view: MLNMapView, enabled: Bool, position: GeoPoint?, fixTime: Date?) {
+        func followGPS(view: MLNMapView, enabled: Bool, position: GeoPoint?, fixTime: Date?, navigationZoom: Double? = nil) {
             guard enabled, let position, position.valid, let fixTime,
                   Date().timeIntervalSince(fixTime) >= -5, Date().timeIntervalSince(fixTime) < 30 else {
                 followingGPS = false
                 lastFollowPoint = nil
+                lastNavigationZoom = nil
                 followValidUntil = .distantPast
                 return
             }
             let initial = !followingGPS
             followingGPS = true
             followValidUntil = fixTime.addingTimeInterval(30)
-            guard initial || lastFollowPoint != position else { return }
+            let zoomChanged = navigationZoom != lastNavigationZoom
+            guard initial || lastFollowPoint != position || zoomChanged else { return }
             lastFollowPoint = position
+            lastNavigationZoom = navigationZoom
             let center = CLLocationCoordinate2D(latitude: position.latitude, longitude: position.longitude)
-            view.setCenter(center, zoomLevel: initial ? max(14, view.zoomLevel) : view.zoomLevel, animated: !initial && !UIAccessibility.isReduceMotionEnabled)
+            view.setCenter(center, zoomLevel: (initial || zoomChanged) ? (navigationZoom ?? max(14, view.zoomLevel)) : view.zoomLevel, animated: !initial && !UIAccessibility.isReduceMotionEnabled)
         }
 
         func applyCourse(view: MLNMapView, enabled: Bool, course: Double?, fixTime: Date?) {
@@ -479,8 +496,9 @@ struct OfflineMapView: UIViewRepresentable {
         }
 
         func apply(view: MLNMapView, files: [URL], revision: Int) {
+            let changedFiles = latestFiles != files
             latestFiles = files
-            if revision != lastRevision || lastStyle !== view.style {
+            if changedFiles || revision != lastRevision || lastStyle !== view.style {
                 lastRevision = revision
                 if let style = view.style { configure(style: style, files: files); lastStyle = style }
             }

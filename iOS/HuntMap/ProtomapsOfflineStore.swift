@@ -122,7 +122,8 @@ private struct ProtomapsCatalog: Codable { let schema: String; let packs: [Proto
                 request.cachePolicy = .reloadIgnoringLocalCacheData
                 request.timeoutInterval = 20
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
-                let (data, response) = try await URLSession.shared.data(for: request)
+                try HuntNetworkPolicy.requireOnline()
+                let (data, response) = try await HuntNetworkPolicy.data(for: request)
                 let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
                 guard statusCode == 200 else {
                     failures.append("\(catalog.absoluteString): HTTP \(statusCode)")
@@ -220,7 +221,8 @@ private struct ProtomapsCatalog: Codable { let schema: String; let packs: [Proto
                    capacity < item.bytes * 2 + 50_000_000 {
                     throw NSError(domain: "Protomaps", code: 8, userInfo: [NSLocalizedDescriptionKey: "Недостаточно свободного места"])
                 }
-                let (temp, response) = try await URLSession.shared.download(from: url)
+                try HuntNetworkPolicy.requireOnline()
+                let (temp, response) = try await HuntNetworkPolicy.download(from: url)
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                     throw NSError(domain:"Protomaps",code:4,userInfo:[NSLocalizedDescriptionKey:"Ошибка HTTP при скачивании"])
                 }

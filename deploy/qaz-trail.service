@@ -1,0 +1,21 @@
+[Unit]
+Description=QAZ TRAIL API
+After=network.target
+[Service]
+Type=simple
+User=qaztrail
+Group=qaztrail
+WorkingDirectory=/opt/qaz-trail/app
+Environment=QAZ_DATA_ROOT=/srv/qaz-trail
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/qaz-trail/venv/bin/python -m uvicorn server.app:app --host 127.0.0.1 --port 18765 --workers 1 --no-access-log --limit-concurrency 16
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0027
+MemoryMax=450M
+[Install]
+WantedBy=multi-user.target

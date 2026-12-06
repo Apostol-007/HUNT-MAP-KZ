@@ -1,0 +1,8 @@
+"use strict";
+(function(root){
+function point(p){return Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=85}
+function validate(t,decode){if(!t||!["auto","pedestrian","bicycle","offroad"].includes(t.mode)||!Number.isFinite(t.summary?.length)||t.summary.length<0||!Number.isFinite(t.summary?.time)||t.summary.time<0||!Array.isArray(t.legs)||!t.legs.length||t.legs.length>7)throw Error("Некорректный маршрут");const legs=[];let count=0;for(const l of t.legs){if(typeof l.shape!=="string"||l.shape.length>2400000)throw Error("Некорректная геометрия");const p=decode(l.shape);if(p.length<2||p.some(x=>!point(x))||(count+=p.length)>150000)throw Error("Некорректная геометрия");legs.push(p)}const stops=Array.isArray(t.requestedStops)&&t.requestedStops.length===legs.length+1&&t.requestedStops.every(point)?t.requestedStops.map(p=>p.slice()):[legs[0][0],...legs.map(p=>p.at(-1))];return {stops,legs}}
+function xml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]))}
+function gpx(name,legs){if(!Array.isArray(legs)||!legs.length||legs.some(l=>!Array.isArray(l)||l.length<2||l.some(p=>!point(p))))throw Error("Некорректная геометрия");return '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="QAZ TRAIL" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>'+xml(name)+'</name>'+legs.map(l=>'<trkseg>'+l.map(p=>'<trkpt lat="'+p[1]+'" lon="'+p[0]+'"/>').join("")+'</trkseg>').join("")+'</trk></gpx>'}
+const api={validate,gpx};if(typeof module!=="undefined")module.exports=api;else root.qazRouteLibraryCore=api;
+})(globalThis);
