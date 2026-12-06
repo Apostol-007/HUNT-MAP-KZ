@@ -152,6 +152,8 @@ struct LocalData: Codable {
     @Published var lastError = ""
     private let manager=CLLocationManager()
     private var foregroundGPS = true
+    @Published private(set) var backgroundGPSReady = false
+    private var updatingGPS = false
     private var needsContinuousGPS: Bool { (recording && !paused) || navigatingRecordedTrack || monitoredGroundID != nil }
     func setForegroundGPS(_ active: Bool) {
         foregroundGPS = active
@@ -163,13 +165,16 @@ struct LocalData: Codable {
         manager.distanceFilter = navigatingRecordedTrack || power == "navigation" ? 3 : (power == "expedition" ? 15 : 5)
         let authorized = manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse
         let background = manager.authorizationStatus == .authorizedAlways && needsContinuousGPS
+        backgroundGPSReady = background
         manager.allowsBackgroundLocationUpdates = background
         manager.pausesLocationUpdatesAutomatically = !needsContinuousGPS
-        if authorized && (foregroundGPS || background) { manager.startUpdatingLocation() }
-        else {
-            manager.stopUpdatingLocation()
+        let shouldUpdate = authorized && (foregroundGPS || background)
+        if shouldUpdate && !updatingGPS { manager.startUpdatingLocation(); updatingGPS = true }
+        else if !shouldUpdate && updatingGPS {
+            manager.stopUpdatingLocation(); updatingGPS = false
             if fieldFixTime != nil { invalidatePosition("Получение геопозиции остановлено") }
         }
+        if foregroundGPS, let at = fieldFixTime, Date().timeIntervalSince(at) >= 30 { invalidatePosition("Нет свежей GPS-позиции") }
     }
     private var engine=BoundaryEngine()
     @Published private(set) var monitoredGroundID: String?
@@ -262,7 +267,7 @@ struct LocalData: Codable {
 
     func requestGPS() {
         if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
-        else if manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse { manager.startUpdatingLocation() }
+        else if manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse { reconcileGPS() }
         else { status = "Разрешите геолокацию в настройках iPhone" }
         UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound]) { _,_ in }
     }
@@ -274,12 +279,8 @@ struct LocalData: Codable {
     func startRecordedRouteGuidance() {
         navigatingRecordedTrack = true
         requestGPS()
-        if manager.authorizationStatus == .authorizedAlways {
-            manager.allowsBackgroundLocationUpdates = true
-            manager.pausesLocationUpdatesAutomatically = false
-        } else {
-            status = "Ведение по маршруту: GPS на экране. Для фонового режима разрешите доступ «Всегда»."
-        }
+        reconcileGPS()
+        if !backgroundGPSReady { status = "Ведение по маршруту: GPS на экране. Для фонового режима разрешите доступ «Всегда»." }
     }
 
     func stopRecordedRouteGuidance() {
@@ -316,13 +317,7 @@ struct LocalData: Codable {
         currentTrack=track
         recording=true;paused=false
         automaticallyPaused=false;stationarySince=nil;movementSince=nil;stationaryAnchor=nil
-        // Background updates are enabled ONLY after Always authorization; foreground-only
-        // recording must never terminate the app because the user denied Always access.
-        if manager.authorizationStatus == .authorizedAlways {
-            manager.allowsBackgroundLocationUpdates = true
-            manager.pausesLocationUpdatesAutomatically = false
-        }
-        manager.startUpdatingLocation()
+        reconcileGPS()
         status = manager.authorizationStatus == .authorizedAlways ? "Запись: фон разрешён" : "Запись: только на экране; для фона разрешите «Всегда»"
     }
     func togglePause() {
@@ -363,11 +358,10 @@ struct LocalData: Codable {
         currentTrack=nil;recording=false;paused=false
         automaticallyPaused=false;stationarySince=nil;movementSince=nil;stationaryAnchor=nil
         lastFix=nil
-        if manager.allowsBackgroundLocationUpdates && !navigatingRecordedTrack && monitoredGroundID == nil { manager.allowsBackgroundLocationUpdates=false }
         reconcileGPS()
     }
     func addMarker(kind:String="Точка") {
-        guard let coordinate else { status="Сначала получите GPS-позицию"; return }
+        guard let coordinate, let at = fieldFixTime, Date().timeIntervalSince(at) >= -5, Date().timeIntervalSince(at) < 30, let accuracy, accuracy <= 50 else { status="Нужна свежая позиция с точностью до 50 м"; return }
         markers.insert(Marker(title:"\(kind) \(markers.count+1)",kind:kind,coordinate:coordinate),at:0)
         persist()
     }
@@ -468,10 +462,7 @@ struct LocalData: Codable {
         groundOutsideCount = 0
         groundMonitorStatus = "Ожидание точной GPS-позиции внутри угодья"
         requestGPS()
-        if manager.authorizationStatus == .authorizedAlways {
-            manager.allowsBackgroundLocationUpdates = true
-            manager.pausesLocationUpdatesAutomatically = false
-        }
+        reconcileGPS()
     }
     func stopGroundMonitor() {
         monitoredGroundID = nil
