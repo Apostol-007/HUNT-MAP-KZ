@@ -281,6 +281,14 @@ struct MainView: View {
 
     private var guidanceLayout: some View {
         AnyView(lifecycleLayout)
+        .onChange(of: model.fieldFixTime) { _, _ in
+            if routeGuidance || recordedRouteFollowing {
+                guard let at = model.fieldFixTime, Date().timeIntervalSince(at) < 15,
+                      let accuracy = model.accuracy, accuracy <= 50 else {
+                    model.silenceRouteVoice(); offRouteSince = nil; return
+                }
+            }
+        }
         .onChange(of: model.coordinate) { _, newPoint in
             if tab == .services, forecastPoint == nil, let point = newPoint {
                 weather.updateIfNeeded(latitude: point.latitude, longitude: point.longitude)
@@ -295,6 +303,7 @@ struct MainView: View {
                       let accuracy = model.accuracy, accuracy >= 0, accuracy <= 50,
                       navigationPath.count >= 2 else {
                     offRouteSince = nil
+                    model.silenceRouteVoice()
                     return
                 }
                 if let stop = plannedStops.first, GeoMath.meters(position, stop) <= max(35, accuracy) {
@@ -1270,9 +1279,12 @@ struct MainView: View {
     }
 
     private func routeETA(at date: Date) -> some View {
-        HStack(spacing: 8) {
+        let guiding = routeGuidance || recordedRouteFollowing
+        let usable = model.fieldFixTime.map { date.timeIntervalSince($0) >= -5 && date.timeIntervalSince($0) < 15 } == true && (model.accuracy ?? .infinity) <= 50
+        let seconds = !guiding || usable ? remainingTravelSeconds : nil
+        return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(remainingTravelSeconds.map { travelTimeText($0) } ?? "—")
+                Text(seconds.map { travelTimeText($0) } ?? "—")
                     .font(.title2.bold()).monospacedDigit()
                 Text("Осталось").font(.caption2)
             }
@@ -1284,7 +1296,7 @@ struct MainView: View {
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 2) {
-                if let seconds = remainingTravelSeconds {
+                if let seconds {
                     Text(date.addingTimeInterval(seconds), format: .dateTime.hour().minute())
                         .font(.headline.monospacedDigit())
                 } else { Text("—").font(.headline) }
