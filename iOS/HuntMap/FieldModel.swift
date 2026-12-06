@@ -92,6 +92,11 @@ struct LocalData: Codable {
     @Published private(set) var fieldHeading: Double?
     @Published private(set) var fieldHeadingIsTrue = false
     @Published private(set) var fieldCourse: Double?
+    @Published private(set) var fieldSpeedAccuracy: Double?
+    @Published private(set) var fieldCourseAccuracy: Double?
+    @Published private(set) var fieldSource = "Не определён"
+    @Published private(set) var fieldReducedAccuracy = false
+    @Published private(set) var fieldPermissionLabel = "Не определено"
     @Published var markers: [Marker] = []
     @Published var tracks: [Track] = []
     @Published var currentTrack: Track?
@@ -496,6 +501,12 @@ struct LocalData: Codable {
         fieldAltitude = fix.verticalAccuracy >= 0 && fix.altitude.isFinite ? fix.altitude : nil
         fieldVerticalAccuracy = fieldAltitude == nil ? nil : fix.verticalAccuracy
         fieldCourse = fix.course >= 0 && fix.course.isFinite ? fix.course : nil
+        fieldSpeedAccuracy = fieldSpeed != nil && fix.speedAccuracy.isFinite && fix.speedAccuracy >= 0 ? fix.speedAccuracy * 3.6 : nil
+        fieldCourseAccuracy = fieldCourse != nil && fix.courseAccuracy.isFinite && fix.courseAccuracy >= 0 ? fix.courseAccuracy : nil
+        if let source = fix.sourceInformation {
+            fieldSource = source.isSimulatedBySoftware ? "Программная симуляция" : (source.isProducedByAccessory ? "Внешний аксессуар" : "Геолокация iOS")
+        } else { fieldSource = "Геолокация iOS · источник не раскрыт" }
+        fieldReducedAccuracy = manager.accuracyAuthorization == .reducedAccuracy
         coordinate=p
         SafetyMonitoring.shared.submit(fix)
         status="GPS ±\(Int(fix.horizontalAccuracy)) м"
@@ -582,7 +593,16 @@ struct LocalData: Codable {
     }
     func locationManagerDidChangeAuthorization(_ manager:CLLocationManager) {
         reconcileGPS()
+        fieldReducedAccuracy = manager.accuracyAuthorization == .reducedAccuracy
         gpsAuthorization = String(describing: manager.authorizationStatus.rawValue)
+        switch manager.authorizationStatus {
+        case .authorizedAlways: fieldPermissionLabel = "Всегда"
+        case .authorizedWhenInUse: fieldPermissionLabel = "При использовании"
+        case .denied: fieldPermissionLabel = "Запрещено"
+        case .restricted: fieldPermissionLabel = "Ограничено"
+        case .notDetermined: fieldPermissionLabel = "Не определено"
+        @unknown default: fieldPermissionLabel = "Неизвестно"
+        }
         if manager.authorizationStatus == .denied {status="Нет разрешения геолокации"; lastError=status}
     }
     func backupSnapshot() -> LocalData {
