@@ -79,6 +79,10 @@ struct FieldModeScreen: View {
         DisclosureGroup("GNSS · диагностика") {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Разрешение: " + model.fieldPermissionLabel)
+                Text("Фоновая сессия: " + (model.backgroundGPSReady ? "Разрешена и активирована" : "Не активирована"))
+                if model.fieldPermissionLabel == "При использовании" {
+                    Button("Разрешить фоновую геолокацию") { model.requestBackgroundGPS() }.buttonStyle(.bordered)
+                }
                 Text("Точная геопозиция: " + (model.fieldReducedAccuracy ? "Ограничена iOS" : "Не ограничена настройкой iOS"))
                 Text("Источник: " + (fresh(now) ? model.fieldSource : "Нет свежей позиции"))
                 Text("Возраст: " + (fresh(now) ? model.fieldFixTime.map { String(Int(max(0, now.timeIntervalSince($0)))) + " с" } ?? "—" : "—"))
