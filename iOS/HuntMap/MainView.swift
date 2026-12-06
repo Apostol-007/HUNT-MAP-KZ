@@ -1281,7 +1281,8 @@ struct MainView: View {
     private func routeETA(at date: Date) -> some View {
         let guiding = routeGuidance || recordedRouteFollowing
         let usable = model.fieldFixTime.map { date.timeIntervalSince($0) >= -5 && date.timeIntervalSince($0) < 15 } == true && (model.accuracy ?? .infinity) <= 50
-        let seconds = !guiding || usable ? remainingTravelSeconds : nil
+        let onRoute = recordedRouteFollowing ? (model.recordedGuidanceResult?.status == .following) : routeDeviationMeters <= max(travelMode == .car ? 65 : 35, (model.accuracy ?? 50) * 2)
+        let seconds = !guiding || (usable && onRoute) ? remainingTravelSeconds : nil
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(seconds.map { travelTimeText($0) } ?? "—")
@@ -1326,7 +1327,11 @@ struct MainView: View {
             }
         }
         routeDeviationMeters = sqrt(best) * 111_320
-        if routeGuidance, routeDeviationMeters > max(100, (model.accuracy ?? 50) * 2) { return }
+        if routeGuidance, routeDeviationMeters > max(travelMode == .car ? 65 : 35, (model.accuracy ?? 50) * 2) {
+            nextTurnText = "Вне маршрута"; nextTurnDistance = 0
+            model.silenceRouteVoice(); announcedStage = 0
+            return
+        }
         routeRemainingMeters = max(0, total - progress)
         let valid = valhallaManeuvers.filter { routeCumulative.indices.contains($0.beginIndex) }
         guard let upcoming = valid.first(where: { routeCumulative[$0.beginIndex] >= progress - 5 && $0.beginIndex > 0 }) ?? valid.last else {
