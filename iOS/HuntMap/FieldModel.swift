@@ -118,7 +118,11 @@ struct LocalData: Codable {
     }
     private func updateRecordedGuidance(_ fix: CLLocation, position: GeoPoint) {
         guard navigatingRecordedTrack, var tracker = recordedTracker else { return }
-        guard fix.horizontalAccuracy <= 50 else { return }
+        guard fix.horizontalAccuracy <= 50 else {
+            recordedGuidanceResult = nil
+            navigationVoice.reset()
+            return
+        }
         let result = tracker.update(position: position, accuracy: fix.horizontalAccuracy, timestamp: fix.timestamp)
         recordedTracker = tracker
         recordedGuidanceResult = result
@@ -162,7 +166,10 @@ struct LocalData: Codable {
         manager.allowsBackgroundLocationUpdates = background
         manager.pausesLocationUpdatesAutomatically = !needsContinuousGPS
         if authorized && (foregroundGPS || background) { manager.startUpdatingLocation() }
-        else { manager.stopUpdatingLocation() }
+        else {
+            manager.stopUpdatingLocation()
+            if fieldFixTime != nil { invalidatePosition("Получение геопозиции остановлено") }
+        }
     }
     private var engine=BoundaryEngine()
     @Published private(set) var monitoredGroundID: String?
@@ -171,6 +178,29 @@ struct LocalData: Codable {
     private var groundWasInside = false
     private var groundOutsideCount = 0
     private var lastFix: CLLocation?
+    private var lastAcceptedTimestamp: Date?
+    private var fixExpiryTask: Task<Void, Never>?
+    private func invalidatePosition(_ reason: String) {
+        fixExpiryTask?.cancel(); fixExpiryTask = nil
+        coordinate = nil; accuracy = nil; fieldFixTime = nil
+        fieldSpeed = nil; fieldAltitude = nil; fieldVerticalAccuracy = nil
+        fieldCourse = nil; fieldSpeedAccuracy = nil; fieldCourseAccuracy = nil
+        fieldSource = "Нет свежей позиции"
+        lastFix = nil; newSegment = true
+        stationarySince = nil; movementSince = nil; stationaryAnchor = nil
+        recordedGuidanceResult = nil
+        navigationVoice.reset()
+        status = reason
+    }
+    private func scheduleFixExpiry(_ timestamp: Date) {
+        fixExpiryTask?.cancel()
+        fixExpiryTask = Task { @MainActor [weak self] in
+            let delay = max(0, 30 - Date().timeIntervalSince(timestamp))
+            do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+            guard let self, !Task.isCancelled, self.fieldFixTime == timestamp else { return }
+            self.invalidatePosition("Нет свежей GPS-позиции")
+        }
+    }
     private var newSegment = true
     @Published private(set) var recoveredSession = false
     private var documentURL:URL {
@@ -488,15 +518,20 @@ struct LocalData: Codable {
         persist()
     }
     func locationManager(_ manager:CLLocationManager,didUpdateLocations locations:[CLLocation]) {
-        guard let fix=locations.last,
-              fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
-              Date().timeIntervalSince(fix.timestamp) >= -5,
-              Date().timeIntervalSince(fix.timestamp) < 30 else {return}
-        if let previous = fieldFixTime, fix.timestamp <= previous { return }
+        guard let fix = locations.last else { return }
+        let age = Date().timeIntervalSince(fix.timestamp)
+        guard age >= -5, age < 30 else { return }
+        if let previous = lastAcceptedTimestamp, fix.timestamp <= previous { return }
+        guard fix.horizontalAccuracy.isFinite, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100 else {
+            invalidatePosition("Недостаточная точность геопозиции")
+            return
+        }
         let p=GeoPoint(fix.coordinate.latitude,fix.coordinate.longitude)
         guard p.valid else {return}
+        lastAcceptedTimestamp = fix.timestamp
         accuracy=fix.horizontalAccuracy
         fieldFixTime = fix.timestamp
+        scheduleFixExpiry(fix.timestamp)
         fieldSpeed = fix.speed >= 0 && fix.speed.isFinite ? fix.speed * 3.6 : nil
         fieldAltitude = fix.verticalAccuracy >= 0 && fix.altitude.isFinite ? fix.altitude : nil
         fieldVerticalAccuracy = fieldAltitude == nil ? nil : fix.verticalAccuracy
@@ -583,10 +618,10 @@ struct LocalData: Codable {
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         if (error as NSError).domain == "kCLErrorDomain" && (error as NSError).code == 0 {
-            if coordinate == nil { status = "Ожидание GPS-сигнала" }
+            invalidatePosition("Ожидание GPS-сигнала")
             return
         }
-        status = "Ошибка GPS: \(error.localizedDescription)"
+        invalidatePosition("Ошибка GPS: \(error.localizedDescription)")
         lastError = status
         AppDiagnosticLog.shared.recordError(subsystem: "GPS",
             operation: "Получение координат", error: error)
@@ -603,7 +638,9 @@ struct LocalData: Codable {
         case .notDetermined: fieldPermissionLabel = "Не определено"
         @unknown default: fieldPermissionLabel = "Неизвестно"
         }
-        if manager.authorizationStatus == .denied {status="Нет разрешения геолокации"; lastError=status}
+        if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
+            invalidatePosition("Нет разрешения геолокации"); lastError = status
+        }
     }
     func backupSnapshot() -> LocalData {
         LocalData(markers:markers,tracks:tracks,pendingTrack:currentTrack,zones:zones,
