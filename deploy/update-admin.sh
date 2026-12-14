@@ -13,7 +13,8 @@ backup=$(mktemp -d /root/qaz-admin-backup.XXXXXX)
 cp -a "$conf" "$backup/nginx"
 cp -a /opt/qaz-trail/app/server "$backup/server"
 cp -a /var/www/qaztrail-admin "$backup/admin"
-install -m 0644 "$src/tools/build_satellite.py" /opt/qaz-trail/build_satellite.py
+systemctl stop qaz-satellite-worker.service
+install -m 0644 "$src/tools/build_satellite.py" "$src/tools/build_satellite_v2.py" "$src/tools/migrate_satellite_v2.py" /opt/qaz-trail/
 install -o root -g root -m 0644 "$src/deploy/run_satellite_plan.py" /opt/qaz-trail/run_satellite_plan.py
 install -d -m 0755 /var/www/qaztrail-admin/vendor
 for f in leaflet.js leaflet.css; do
