@@ -29,20 +29,22 @@ function paintOverlays(){
 }
 function configureStyle(){
  const style=JSON.parse(JSON.stringify(base));
- // Keep the full vector basemap underneath satellite for uncovered areas.
+ // Neutral, muted fallback for missing imagery. Never blend the vector palette through valid imagery.
  if(mode!=="standard"){
+ for(const l of style.layers){if(l.type==="background")l.paint={...l.paint,"background-color":"#343c32"};if(l.type==="fill"){const tag=((l["source-layer"]||"")+" "+l.id).toLowerCase();l.paint={...l.paint,"fill-color":/water|ocean|lake/.test(tag)?"#465b59":/building/.test(tag)?"#777469":/forest|wood|park|grass|vegetation/.test(tag)?"#48553d":"#55564a","fill-outline-color":"#55564a"};delete l.paint["fill-pattern"]}}
  style.sources["qaz-satellite"]={type:"raster",tiles:[satURL],tileSize:256,minzoom:8,maxzoom:13,bounds:[46,40,88,56],attribution:"ESA WorldCover 2021 · CC BY 4.0"};
- const raster={id:"qaz-satellite-layer",type:"raster",source:"qaz-satellite",paint:{"raster-opacity":Math.min(.88,Number($("opacity").value)/100),"raster-fade-duration":150}};
+ const raster={id:"qaz-satellite-layer",type:"raster",source:"qaz-satellite",paint:{"raster-opacity":Number($("opacity").value)/100,"raster-saturation":-.18,"raster-contrast":.08,"raster-fade-duration":150}};
  if(mode==="hybrid"){
  // Preserve real transportation geometry and labels above the imagery.
  const overlay=style.layers.filter(l=>(l.type==="line"&&/transportation|road|rail|boundary/.test((l["source-layer"]||"")+" "+l.id))||l.type==="symbol");
+ for(const l of overlay){if(l.type==="symbol"&&l.layout?.["text-field"]){l.paint={...l.paint,"text-color":"#f4f0df","text-halo-color":"#252b25","text-halo-width":1.5}}}
  const keep=new Set(overlay.map(l=>l.id));
  style.layers=[...style.layers.filter(l=>!keep.has(l.id)),raster,...overlay];
  }else style.layers.push(raster);
  }
  return style;
 }
-function setMode(next){if(!loaded||styleSwitch||next===mode)return;window.qazMarks?.cancelDrag();window.qazPointMenu?.close();mode=next;styleSwitch=true;for(const id of ["standard","satellite","hybrid"])$(id).setAttribute("aria-pressed",String(id===mode));map.setStyle(configureStyle(),{diff:false});message(mode==="standard"?"Векторная карта":mode==="hybrid"?"Спутник + векторные дороги и названия":"Спутник ESA · вне покрытия видна векторная карта")}
+function setMode(next){if(!loaded||styleSwitch||next===mode)return;window.qazMarks?.cancelDrag();window.qazPointMenu?.close();mode=next;styleSwitch=true;for(const id of ["standard","satellite","hybrid"])$(id).setAttribute("aria-pressed",String(id===mode));map.setStyle(configureStyle(),{diff:false});message(mode==="standard"?"Векторная карта":mode==="hybrid"?"Спутник + векторные дороги и названия":"Снимки Sentinel-2 · вне покрытия нейтральная схема")}
 for(const id of ["standard","satellite","hybrid"])$(id).onclick=()=>setMode(id);
 $("opacity").oninput=()=>{if(map?.getLayer("qaz-satellite-layer"))map.setPaintProperty("qaz-satellite-layer","raster-opacity",Number($("opacity").value)/100)};
 function valid(p){return Array.isArray(p)&&p.length>=2&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&Math.abs(p[0])<=180&&Math.abs(p[1])<=85}
@@ -113,7 +115,7 @@ async function boot(){
  for(const id of ["standard","satellite","hybrid"])$(id).setAttribute("aria-pressed",String(id===mode));
  map=new maplibregl.Map({container:"map",style:configureStyle(),...camera,maxZoom:19,minZoom:2,maxPitch:55,attributionControl:true});
  map.addControl(new maplibregl.NavigationControl({showCompass:true}),"top-right");map.addControl(new maplibregl.ScaleControl({unit:"metric"}),"bottom-left");
- map.on("style.load",()=>{paintOverlays();window.qazWeather?.paint();loaded=true;styleSwitch=false;window.qazVector?.paint();window.qazRelief?.restore();if(!groundsStarted){groundsStarted=true;loadGrounds()}message(degraded?"Офлайн: только локальные дороги и сохранённые объекты":mode==="standard"?"Карта готова":mode==="hybrid"?"Гибрид · дороги и названия":"Спутник · Z8–13")});
+ map.on("style.load",()=>{paintOverlays();window.qazWeather?.paint();loaded=true;styleSwitch=false;window.qazVector?.paint();window.qazRelief?.restore();if(!groundsStarted){groundsStarted=true;loadGrounds()}message(degraded?"Офлайн: только локальные дороги и сохранённые объекты":mode==="standard"?"Карта готова":mode==="hybrid"?"Гибрид · Sentinel-2 + дороги · вне покрытия схема":"Sentinel-2 · Z8–13 · вне покрытия схема")});
  map.on("rotateend",()=>window.qazWeather?.paint());
  map.on("moveend",()=>{window.qazPro?.applyTheme();try{localStorage.setItem("qaztrail.camera",JSON.stringify({center:map.getCenter().toArray(),zoom:map.getZoom(),mode}))}catch{}});
  map.on("click",e=>{if(!loaded)return;const xy=[((e.lngLat.lng+540)%360)-180,e.lngLat.lat];if(window.qazAstroUI?.pick(xy)||window.qazWeather?.pick(xy))return;if(tool){window.qazPointMenu?.close();select(xy);return}const mh=map.getLayer("qaz-marks-dot")?map.queryRenderedFeatures(e.point,{layers:["qaz-marks-dot"]}):[],mark=mh.length?saved.find(x=>x.id===mh[0].properties.id):null;const hits=map.getLayer("qaz-grounds-fill")?map.queryRenderedFeatures(e.point,{layers:["qaz-grounds-fill"]}):[],ground=hits.find(x=>x.properties.source_kind==="published")?.properties||hits[0]?.properties;if(window.qazPointMenu)window.qazPointMenu.open(mark?[mark.lng,mark.lat]:xy,mark,ground);else message("Не загружен модуль действий карты. Обновите страницу.")});
