@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id), FC=features=>({type:"FeatureCollection",features}), F=(type,coordinates,properties={})=>({type:"Feature",geometry:{type,coordinates},properties});
 let map,base,degraded=false,mode="standard",tool="",stops=[],measures=[],saved=[],routes=[],routeIndex=0,routeSeq=0,searchSeq=0,stopMarkers=[],searchMarker,gpsMarker,coverageOn=false,groundsOn=true,imported=FC([]),coverageData=FC([]),groundsData=FC([]),routeData=FC([]),measureData=FC([]),loaded=false,styleSwitch=false;
 const STYLE="https://tiles.openfreemap.org/styles/liberty";
-const satURL=location.origin+"/v1/web/satellite/{z}/{x}/{y}?render=2";
+const satURL=location.origin+"/v1/web/satellite/{z}/{x}/{y}?render=2&imagery=2025q3b";
 function message(s){$("message").textContent=s;$("mapStatus").textContent=s}
 async function get(url,timeout=20000){const r=await fetch(url,{signal:AbortSignal.timeout(timeout)});if(!r.ok){let d;try{d=await r.json()}catch{}const e=Error(typeof d?.detail==="string"?d.detail:"HTTP "+r.status);e.status=r.status;throw e}return r.json()}
 function panel(open){$("panel").hidden=!open;$("panelToggle").setAttribute("aria-expanded",String(open))}
@@ -32,7 +32,7 @@ function configureStyle(){
  // Neutral, muted fallback for missing imagery. Never blend the vector palette through valid imagery.
  if(mode!=="standard"){
  for(const l of style.layers){if(l.type==="background")l.paint={...l.paint,"background-color":"#343c32"};if(l.type==="fill"){const tag=((l["source-layer"]||"")+" "+l.id).toLowerCase();l.paint={...l.paint,"fill-color":/water|ocean|lake/.test(tag)?"#465b59":/building/.test(tag)?"#777469":/forest|wood|park|grass|vegetation/.test(tag)?"#48553d":"#55564a","fill-outline-color":"#55564a"};delete l.paint["fill-pattern"]}}
- style.sources["qaz-satellite"]={type:"raster",tiles:[satURL],tileSize:256,minzoom:8,maxzoom:13,bounds:[46,40,88,56],attribution:"ESA WorldCover 2021 · CC BY 4.0"};
+ style.sources["qaz-satellite"]={type:"raster",tiles:[satURL],tileSize:256,minzoom:8,maxzoom:13,bounds:[46,40,88,56],attribution:"ESA WorldCover 2021 · CC BY 4.0 / Modified Copernicus Sentinel data 2025 · Taylor Geospatial / Source Cooperative"};
  const raster={id:"qaz-satellite-layer",type:"raster",source:"qaz-satellite",paint:{"raster-opacity":Number($("opacity").value)/100,"raster-saturation":-.18,"raster-contrast":.08,"raster-fade-duration":150}};
  if(mode==="hybrid"){
  // Preserve real transportation geometry and labels above the imagery.
