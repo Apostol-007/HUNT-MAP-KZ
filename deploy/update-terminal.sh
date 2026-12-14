@@ -30,12 +30,25 @@ if [[ -e "$deny" ]] && ! grep -qx 'DenyUsers qazoperator' "$deny"; then
     echo "Unexpected existing SSH configuration: $deny"; exit 1
 fi
 printf '%s\n' 'DenyUsers qazoperator' > "$deny"
-if ! /usr/sbin/sshd -t || ! /usr/sbin/sshd -T | grep -Eq '^denyusers .*qazoperator([[:space:]]|$)'; then
+# Capture sshd output before matching: grep -q can close a pipe early
+# and pipefail can turn an otherwise successful verification into failure.
+if ! /usr/sbin/sshd -t || ! effective=$(/usr/sbin/sshd -T -C user=qazoperator,host=localhost,addr=127.0.0.1 2>&1); then
+    printf '%s\n' "${effective:-sshd configuration test failed}" >&2
     rm -f "$deny"
-    echo "Cannot verify operator restriction; stopping."
     exit 1
 fi
-systemctl reload ssh.service
+if ! awk '$1=="denyusers" {for(i=2;i<=NF;i++) if($i=="qazoperator") found=1} END {exit !found}' <<< "$effective"; then
+    printf '%s\n' "Cannot verify operator restriction. Effective DenyUsers:" >&2
+    awk '$1=="denyusers"' <<< "$effective" >&2
+    rm -f "$deny"
+    exit 1
+fi
+echo "Ordinary SSH: qazoperator explicitly denied"
+if systemctl is-active --quiet ssh.service; then
+    systemctl reload ssh.service
+else
+    systemctl is-active --quiet ssh.socket || { echo "Ordinary SSH service/socket not active"; exit 1; }
+fi
 if ! id qazoperator >/dev/null 2>&1; then
     useradd -m -s /bin/bash qazoperator
 fi
