@@ -107,7 +107,17 @@ def metrics(request: Request):
 def overview(request: Request):
     private(request)
     rows=catalog()
-    return {**read_metrics(),"services":[builder_state() if s==UNIT else unit_state(s) for s in SERVICES],
+    migration_path=ROOT/"maps/satellite/migration.json"
+    migration={}
+    if migration_path.is_file() and migration_path.stat().st_size<16384:
+        try: migration=json.loads(migration_path.read_text())
+        except (OSError,ValueError): pass
+    if not isinstance(migration,dict): migration={}
+    migration["converted"]=sum(r.get("period")=="2025-Q3" for r in rows)
+    migration["total"]=len(rows)
+    migration["worker"]=builder_state()["state"]
+    if migration.get("state")=="running" and migration["worker"] not in ("active","activating"): migration["state"]="interrupted"
+    return {**read_metrics(),"migration":migration,"services":[builder_state() if s==UNIT else unit_state(s) for s in SERVICES],
             "satellite":{"count":len(rows),"bytes":sum(int(r.get("size_bytes",0)) for r in rows),"target":671,"target_note":"Прямоугольник исходной задачи ESA, не граница Казахстана"},
             "address":file_status("maps/addresses-v2/kazakhstan_addresses.sqlite"),
             "valhalla":file_status("maps/valhalla/valhalla_tiles.tar"),
