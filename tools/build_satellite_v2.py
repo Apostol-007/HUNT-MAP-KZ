@@ -63,6 +63,9 @@ def build(root, bounds, tiles):
             raise RuntimeError("Existing v2 catalog differs; keep it for manual inspection")
         with tempfile.TemporaryDirectory(dir=staging) as tmp:
             work=Path(tmp); rasters=[]
+            # Buffer the working extent so low-zoom averaging does not introduce
+            # transparent pixels on cell boundaries. API clips to catalog bounds.
+            padded=(bounds[0]-.025,bounds[1]-.025,bounds[2]+.025,bounds[3]+.025)
             for tile in tiles:
                 print("SOURCE",tile,flush=True)
                 inputs=[]
@@ -70,7 +73,7 @@ def build(root, bounds, tiles):
                     src=f"/vsicurl/{BASE}/{YEAR}/{QUARTER}/{tile}/{band}.tif"
                     # Read only intersecting windows, at a bounded Web Mercator resolution.
                     out=work/f"{tile}-{band}.tif"
-                    run("gdalwarp","-overwrite","-t_srs","EPSG:3857","-te_srs","EPSG:4326","-te",*bounds,
+                    run("gdalwarp","-overwrite","-t_srs","EPSG:3857","-te_srs","EPSG:4326","-te",*padded,
                         "-tr",19.109257071294,19.109257071294,"-tap","-r","bilinear","-srcnodata","-32768","-dstnodata","-32768",
                         "-wm","64","-co","TILED=YES","-co","COMPRESS=DEFLATE",src,out)
                     inputs.append(out)
@@ -91,9 +94,12 @@ def build(root, bounds, tiles):
                 rasters.append(rgb)
                 if shutil.disk_usage(staging).free<RESERVE+1024**3: raise RuntimeError("Disk reserve")
             mosaic=work/"mosaic.vrt"
-            run("gdalbuildvrt","-srcnodata","0","-vrtnodata","0","-addalpha",mosaic,*rasters)
+            run("gdalbuildvrt","-srcnodata","0","-vrtnodata","0",mosaic,*rasters)
+            # Derive alpha from actual nodata rather than VRT rectangular footprints.
+            rgba=work/"mosaic-rgba.tif"
+            run("gdalwarp","-overwrite","-srcnodata","0 0 0","-dstalpha","-wo","UNIFIED_SRC_NODATA=YES","-wm","64","-co","TILED=YES","-co","COMPRESS=DEFLATE",mosaic,rgba)
             package=work/"pilot.mbtiles"
-            run("gdal_translate","-of","MBTILES","-co","TILE_FORMAT=PNG","-co","NAME=QAZ TRAIL Sentinel-2 2025 Q3","-co","DESCRIPTION="+ATTR,mosaic,package)
+            run("gdal_translate","-of","MBTILES","-co","TILE_FORMAT=PNG","-co","NAME=QAZ TRAIL Sentinel-2 2025 Q3","-co","DESCRIPTION="+ATTR,rgba,package)
             run("gdaladdo","-r","average",package,2,4,8,16,32)
             with sqlite3.connect(package) as db:
                 if db.execute("PRAGMA quick_check").fetchone()!=("ok",): raise ValueError("MBTiles integrity")
@@ -101,7 +107,7 @@ def build(root, bounds, tiles):
                 if [x[0] for x in levels]!=list(range(8,14)): raise ValueError("Unexpected zoom levels")
             # Verify a preview before exposing anything as production.
             preview=work/"preview.png"
-            run("gdal_translate","-of","PNG","-outsize","1200","0",mosaic,preview)
+            run("gdal_translate","-of","PNG","-outsize","1200","0",rgba,preview)
             record={"version":2,"source":ATTR,"period":"2025-Q3","bounds":list(bounds),"tiles":tiles,
                     "file":"pilot.mbtiles","sha256":digest(package),"size_bytes":package.stat().st_size,"levels":levels}
             os.chmod(package,0o644); os.replace(package,dest/"pilot.mbtiles")
