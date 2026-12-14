@@ -13,6 +13,9 @@ import time
 from build_satellite import atomic_json, digest
 from build_satellite_v2 import build, discover, ATTR, RESERVE
 
+class CoverageGap(RuntimeError):
+    pass
+
 def read(p):
     return json.loads(p.read_text())
 
@@ -39,10 +42,11 @@ def main():
         rows=catalog["packages"]
         if not rows: raise RuntimeError("Empty legacy catalog")
         done=0
+        blocked=[]
         def report(state,cell="",error=""):
             atomic_json(status,{"state":state,"cell":cell,"error":error[:500],"total":len(rows),
                 "converted":sum(r.get("period")=="2025-Q3" for r in rows),
-                "free_bytes":shutil.disk_usage(root).free,"updated":time.time()})
+                "blocked":len(blocked),"blocked_cells":blocked[-30:],"free_bytes":shutil.disk_usage(root).free,"updated":time.time()})
         report("running")
         for index,row in enumerate(rows):
             cell=row["id"]
@@ -74,7 +78,7 @@ def main():
                 with tempfile.TemporaryDirectory(prefix="replace-"+cell+"-",dir=stage) as d:
                     scratch=Path(d)
                     # Isolated working root avoids overwriting the already published pilot.
-                    tiles=discover(bounds)
+                    tiles=discover([bounds[0]-.025,bounds[1]-.025,bounds[2]+.025,bounds[3]+.025])
                     rec=build(scratch,bounds,tiles)
                     new=scratch/"maps/satellite-v2/pilot.mbtiles"
                     levels=verify(new,rec)
@@ -94,14 +98,14 @@ def main():
                             t=max(0,math.ceil(py(bounds[3])-.5)); bb=min(256,math.ceil(py(bounds[1])-.5))
                             if rr<=l or bb<=t: continue
                             data=b_db.execute("SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=?",(z,x,tms)).fetchone()
-                            if not data: raise RuntimeError("New tile missing")
+                            if not data: raise CoverageGap(f"Missing tile Z{z}/{x}/{y}")
                             vp="/vsimem/qaz-check.png"
                             gdal.FileFromMemBuffer(vp,data[0])
                             try:
                                 im=gdal.Open(vp)
                                 if im.RasterCount==4:
                                     alpha=im.GetRasterBand(4).ReadAsArray(l,t,rr-l,bb-t)
-                                    if np.any(alpha<255): raise RuntimeError("New tile contains coverage gaps")
+                                    if np.any(alpha<255): raise CoverageGap(f"Z{z}/{x}/{y}: {int(np.count_nonzero(alpha<255))} non-opaque pixels of {alpha.size}")
                                 elif im.RasterCount!=3: raise RuntimeError("Unexpected raster format")
                                 im=None
                             finally: gdal.Unlink(vp)
@@ -115,9 +119,14 @@ def main():
                 done+=1; report("running",cell)
                 print("REPLACED",cell,flush=True)
                 if a.limit and done>=a.limit: break
+            except CoverageGap as e:
+                blocked.append({"cell":cell,"reason":str(e)})
+                report("running",cell,str(e))
+                print("SKIPPED",cell,str(e),flush=True)
+                continue
             except Exception as e:
                 report("failed",cell,str(e)); raise
-        report("complete" if all(r.get("period")=="2025-Q3" for r in rows) else "paused")
+        report("complete" if all(r.get("period")=="2025-Q3" for r in rows) else "partial" if blocked else "paused")
 if __name__=="__main__":
     os.environ.update(GDAL_CACHEMAX="128",GDAL_NUM_THREADS="1",GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",GDAL_HTTP_TIMEOUT="60",GDAL_HTTP_MAX_RETRY="2")
     main()
