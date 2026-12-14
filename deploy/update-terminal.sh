@@ -8,7 +8,19 @@ test -f "$conf"
 test -s /etc/nginx/qaztrail-admin.htpasswd
 nginx -t
 apt-get install -y ttyd openssh-client sudo apache2-utils
-/usr/bin/ttyd --help 2>&1 | grep -q -- '--writable' || { echo "ttyd lacks writable option"; exit 1; }
+# ttyd --help can exit nonzero; capture first, then inspect without pipefail.
+help=$(/usr/bin/ttyd --help 2>&1 || true)
+if ! grep -q -- '--writable' <<< "$help"; then
+    echo "Cannot determine ttyd writable option"; printf '%s\n' "$help"; exit 1
+fi
+# Ubuntu packages may start their own ttyd service on the default port.
+# Stop only the packaged service, never kill an unknown listener.
+if systemctl cat ttyd.service >/dev/null 2>&1; then
+    systemctl disable --now ttyd.service
+fi
+if ss -H -ltn 'sport = :7681' | grep -q . && ! systemctl is-active --quiet qaz-terminal.service; then
+    echo "Port 7681 still occupied; inspect ss -ltnp 'sport = :7681'"; exit 1
+fi
 getent passwd qaz-terminal >/dev/null || useradd --system --user-group --home-dir /var/lib/qaz-terminal --shell /usr/sbin/nologin qaz-terminal
 install -d -o qaz-terminal -g qaz-terminal -m 0700 /var/lib/qaz-terminal
 # Restrict the operator on the ordinary SSH daemon, before creating its password.
@@ -61,6 +73,8 @@ fi
 chown root:www-data /etc/nginx/qaztrail-terminal.htpasswd
 chmod 0640 /etc/nginx/qaztrail-terminal.htpasswd
 install -m 0644 "$src/deploy/qaz-terminal.service" "$src/deploy/qaz-terminal-sshd.service" /etc/systemd/system/
+# Use the long option to avoid version-specific short flag differences.
+sed -i 's/ -W / --writable /' /etc/systemd/system/qaz-terminal.service
 systemctl daemon-reload
 systemctl enable --now qaz-terminal-sshd.service
 systemctl enable --now qaz-terminal.service
