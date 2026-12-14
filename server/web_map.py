@@ -75,6 +75,21 @@ def satellite(z:int,x:int,y:int,render:int=1):
                 except (OSError,ValueError): continue
         except sqlite3.Error:
             continue
+    # V2 is an independent overlay. Missing pixels retain the legacy image.
+    if canvas is not None:
+        v2 = ROOT / "maps/satellite-v2"
+        try:
+            manifest = v2 / "catalog.json"
+            if manifest.is_file() and manifest.stat().st_size < 100000:
+                record = json.loads(manifest.read_text())
+                if record.get("version")==2 and record.get("file")=="pilot.mbtiles":
+                    with closing(connection(v2/"pilot.mbtiles")) as db:
+                        tile=db.execute("SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=? LIMIT 1",(z,x,n-1-y)).fetchone()
+                    if tile:
+                        with Image.open(BytesIO(tile[0])) as im:
+                            if im.size==(256,256): canvas.alpha_composite(im.convert("RGBA"))
+        except (OSError,ValueError,sqlite3.Error):
+            pass
     if canvas is not None and canvas.getbbox():
         out=BytesIO();canvas.save(out,format="PNG",compress_level=3)
         return Response(out.getvalue(),media_type="image/png",headers={"Cache-Control":"public, max-age=3600"})
