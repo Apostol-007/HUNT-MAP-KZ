@@ -705,7 +705,7 @@ struct MainView: View {
             }.huntSurface()
             VStack(alignment: .leading, spacing: 12) {
                 Button { showFieldMode = true } label: {
-                    HuntRow(title: "Полевой режим", subtitle: model.recording ? "Запись маршрута активна" : "Компас · GPS · Маршрут", symbol: "location.north.circle")
+                    HuntRow(title: "Полевой навигатор", subtitle: model.recording ? "Запись маршрута активна" : "GPS · Компас · Метки · Возвращение", symbol: "location.north.circle")
                 }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityIdentifier("field_mode_home")
                 HuntAction(title: "Экстренная помощь", symbol: "cross.case") { showEmergency = true }
                     .accessibilityIdentifier("sos_home")
