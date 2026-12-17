@@ -11,7 +11,7 @@ import sqlite3
 import tempfile
 import time
 from build_satellite import atomic_json, digest
-from build_satellite_v2 import build, discover, ATTR, RESERVE
+from build_satellite_v2 import build, discover, ATTR, RESERVE, SourceUnavailable
 
 class CoverageGap(RuntimeError):
     pass
@@ -40,6 +40,8 @@ def main():
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         catalog=read(sat/"catalog.json")
         rows=catalog["packages"]
+        # Keep the catalog order stable after sorting, prioritize the Almaty region.
+        rows.sort(key=lambda r: ((r["bounds"][0]+r["bounds"][2])/2-77.0)**2+((r["bounds"][1]+r["bounds"][3])/2-43.4)**2)
         if not rows: raise RuntimeError("Empty legacy catalog")
         done=0
         blocked=[]
@@ -109,6 +111,7 @@ def main():
                                 elif im.RasterCount!=3: raise RuntimeError("Unexpected raster format")
                                 im=None
                             finally: gdal.Unlink(vp)
+                    if shutil.disk_usage(root).free<RESERVE: raise RuntimeError("Disk reserve before publication")
                     candidate={**row,"source":ATTR,"year":2025,"period":"2025-Q3","attribution":ATTR,
                         "size_bytes":rec["size_bytes"],"sha256":rec["sha256"],"tiles":sum(n for z,n in levels)}
                     atomic_json(pending,candidate)
@@ -119,7 +122,9 @@ def main():
                 done+=1; report("running",cell)
                 print("REPLACED",cell,flush=True)
                 if a.limit and done>=a.limit: break
-            except CoverageGap as e:
+            except (CoverageGap, SourceUnavailable) as e:
+                if shutil.disk_usage(root).free<RESERVE+3*1024**3:
+                    report("failed",cell,"Disk reserve"); raise RuntimeError("Disk reserve") from e
                 blocked.append({"cell":cell,"reason":str(e)})
                 report("running",cell,str(e))
                 print("SKIPPED",cell,str(e),flush=True)
