@@ -116,6 +116,7 @@ struct SubscriptionScreen: View {
                     }
                     Label("Спутник, гибрид и топография онлайн", systemImage: "map")
                     Label("Загрузка новых спутниковых, растровых и векторных карт", systemImage: "arrow.down.circle")
+                    Label("Полевой компьютер: темп, набор высоты, оценка возврата и запас светлого времени", systemImage: "gauge.with.dots.needle.50percent")
                     Text("Бесплатно: обычная карта, GPS, компас, метки, треки, возврат, базовая погода, охотугодья и SOS. Ранее сохранённые карты остаются доступны без подписки.").font(.subheadline)
                     ForEach(store.products, id: \.id) { product in
                         Button {
