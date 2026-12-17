@@ -767,7 +767,7 @@ struct MainView: View {
                            track: showTrackOnMap ? (model.tracks.first(where: { $0.id == selectedRecordedTrackID }) ?? model.currentTrack) : nil,
                            navigationPath: navigationPath,
                            replayPosition: replayMapPosition,
-                           tileFiles: (!effectiveOnlineMap && [MapBasemap.satellite.rawValue, MapBasemap.hybrid.rawValue].contains(mapStyle)) ? maps.satellitePaths : maps.paths, tileRevision: maps.revision,
+                           tileFiles: [MapBasemap.satellite.rawValue, MapBasemap.hybrid.rawValue].contains(mapStyle) ? maps.satellitePaths : maps.paths, tileRevision: maps.revision,
                            offlineRoadLines: effectiveOnlineMap ? [] : offlineRoads.lines,
                            offlineRoadRevision: offlineRoads.revision,
                            routingGeneration: hosting.installedRoutes.hashValue,
