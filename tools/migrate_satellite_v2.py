@@ -27,6 +27,52 @@ def verify(p, record):
             raise RuntimeError("SQLite integrity")
         return db.execute("SELECT zoom_level,count(*) FROM tiles GROUP BY zoom_level ORDER BY zoom_level").fetchall()
 
+def verify_coverage(old,new,bounds):
+    # Check all former tile keys and opacity inside the cell. Never replace
+    # a valid old tile with missing imagery. System Python uses GDAL.
+    from osgeo import gdal
+    import math
+    import numpy as np
+    gdal.UseExceptions()
+    with sqlite3.connect(old.resolve().as_uri()+"?mode=ro",uri=True) as a_db, sqlite3.connect(new.resolve().as_uri()+"?mode=ro",uri=True) as b_db:
+        for z,x,tms in a_db.execute("SELECT zoom_level,tile_column,tile_row FROM tiles"):
+            n=2**z; y=n-1-tms
+            def px(lon): return (lon+180)/360*n*256-x*256
+            def py(lat): return (1-math.asinh(math.tan(math.radians(lat)))/math.pi)/2*n*256-y*256
+            l=max(0,math.ceil(px(bounds[0])-.5)); rr=min(256,math.ceil(px(bounds[2])-.5))
+            t=max(0,math.ceil(py(bounds[3])-.5)); bb=min(256,math.ceil(py(bounds[1])-.5))
+            if rr<=l or bb<=t: continue
+            data=b_db.execute("SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=?",(z,x,tms)).fetchone()
+            if not data: raise CoverageGap(f"Missing tile Z{z}/{x}/{y}")
+            vp="/vsimem/qaz-check.png"
+            gdal.FileFromMemBuffer(vp,data[0])
+            try:
+                im=gdal.Open(vp)
+                if im.RasterCount==4:
+                    alpha=im.GetRasterBand(4).ReadAsArray(l,t,rr-l,bb-t)
+                    if np.any(alpha<255): raise CoverageGap(f"Z{z}/{x}/{y}: {int(np.count_nonzero(alpha<255))} non-opaque pixels of {alpha.size}")
+                elif im.RasterCount!=3: raise RuntimeError("Unexpected raster format")
+                im=None
+            finally: gdal.Unlink(vp)
+
+def build_replacement(scratch,old,bounds):
+    failures=[]
+    for quarter in ("Q3","Q2"):
+        try:
+            print("TRY",quarter,flush=True)
+            tiles=discover([bounds[0]-.025,bounds[1]-.025,bounds[2]+.025,bounds[3]+.025],quarter)
+            rec=build(scratch/quarter,bounds,tiles,quarter)
+            new=scratch/quarter/"maps/satellite-v2/pilot.mbtiles"
+            levels=verify(new,rec)
+            if [z for z,n in levels]!=list(range(8,14)): raise CoverageGap("Missing zoom levels")
+            verify_coverage(old,new,bounds)
+            return new,rec,levels
+        except (CoverageGap,SourceUnavailable) as e:
+            failures.append(quarter+": "+str(e))
+            print("RETRY QUARTER",quarter,str(e),flush=True)
+            shutil.rmtree(scratch/quarter,ignore_errors=False) if (scratch/quarter).exists() else None
+    raise CoverageGap("; ".join(failures))
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root",type=Path,default=Path("/srv/qaz-trail"))
@@ -47,7 +93,7 @@ def main():
         blocked=[]
         def report(state,cell="",error=""):
             atomic_json(status,{"state":state,"cell":cell,"error":error[:500],"total":len(rows),
-                "converted":sum(r.get("period")=="2025-Q3" for r in rows),
+                "converted":sum(r.get("period") in ("2025-Q3","2025-Q2") for r in rows),
                 "blocked":len(blocked),"blocked_cells":blocked[-30:],"free_bytes":shutil.disk_usage(root).free,"updated":time.time()})
         report("running")
         for index,row in enumerate(rows):
@@ -67,7 +113,7 @@ def main():
                     elif old.is_file() and digest(old)==row["sha256"]:
                         pending.unlink()
                     else: raise RuntimeError("Interrupted publication requires inspection")
-                if row.get("period")=="2025-Q3":
+                if row.get("period") in ("2025-Q3","2025-Q2"):
                     verify(old,row)
                     continue
                 report("running",cell)
@@ -79,40 +125,9 @@ def main():
                 if shutil.disk_usage(root).free<RESERVE+3*1024**3: raise RuntimeError("Disk reserve")
                 with tempfile.TemporaryDirectory(prefix="replace-"+cell+"-",dir=stage) as d:
                     scratch=Path(d)
-                    # Isolated working root avoids overwriting the already published pilot.
-                    tiles=discover([bounds[0]-.025,bounds[1]-.025,bounds[2]+.025,bounds[3]+.025])
-                    rec=build(scratch,bounds,tiles)
-                    new=scratch/"maps/satellite-v2/pilot.mbtiles"
-                    levels=verify(new,rec)
-                    if [z for z,n in levels]!=list(range(8,14)): raise RuntimeError("Missing zoom levels")
-                    # Check all former tile keys and opacity inside the cell. Never replace
-                    # a valid old tile with missing imagery. System Python uses GDAL.
-                    from osgeo import gdal
-                    import math
-                    import numpy as np
-                    gdal.UseExceptions()
-                    with sqlite3.connect(old.resolve().as_uri()+"?mode=ro",uri=True) as a_db, sqlite3.connect(new.resolve().as_uri()+"?mode=ro",uri=True) as b_db:
-                        for z,x,tms in a_db.execute("SELECT zoom_level,tile_column,tile_row FROM tiles"):
-                            n=2**z; y=n-1-tms
-                            def px(lon): return (lon+180)/360*n*256-x*256
-                            def py(lat): return (1-math.asinh(math.tan(math.radians(lat)))/math.pi)/2*n*256-y*256
-                            l=max(0,math.ceil(px(bounds[0])-.5)); rr=min(256,math.ceil(px(bounds[2])-.5))
-                            t=max(0,math.ceil(py(bounds[3])-.5)); bb=min(256,math.ceil(py(bounds[1])-.5))
-                            if rr<=l or bb<=t: continue
-                            data=b_db.execute("SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=?",(z,x,tms)).fetchone()
-                            if not data: raise CoverageGap(f"Missing tile Z{z}/{x}/{y}")
-                            vp="/vsimem/qaz-check.png"
-                            gdal.FileFromMemBuffer(vp,data[0])
-                            try:
-                                im=gdal.Open(vp)
-                                if im.RasterCount==4:
-                                    alpha=im.GetRasterBand(4).ReadAsArray(l,t,rr-l,bb-t)
-                                    if np.any(alpha<255): raise CoverageGap(f"Z{z}/{x}/{y}: {int(np.count_nonzero(alpha<255))} non-opaque pixels of {alpha.size}")
-                                elif im.RasterCount!=3: raise RuntimeError("Unexpected raster format")
-                                im=None
-                            finally: gdal.Unlink(vp)
+                    new,rec,levels=build_replacement(scratch,old,bounds)
                     if shutil.disk_usage(root).free<RESERVE: raise RuntimeError("Disk reserve before publication")
-                    candidate={**row,"source":ATTR,"year":2025,"period":"2025-Q3","attribution":ATTR,
+                    candidate={**row,"source":ATTR,"year":2025,"period":rec["period"],"attribution":ATTR,
                         "size_bytes":rec["size_bytes"],"sha256":rec["sha256"],"tiles":sum(n for z,n in levels)}
                     atomic_json(pending,candidate)
                     # Atomic replacement: old file is unlinked by rename, no second archive.
@@ -131,7 +146,7 @@ def main():
                 continue
             except Exception as e:
                 report("failed",cell,str(e)); raise
-        report("complete" if all(r.get("period")=="2025-Q3" for r in rows) else "partial" if blocked else "paused")
+        report("complete" if all(r.get("period") in ("2025-Q3","2025-Q2") for r in rows) else "partial" if blocked else "paused")
 if __name__=="__main__":
     os.environ.update(GDAL_CACHEMAX="128",GDAL_NUM_THREADS="1",GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",GDAL_HTTP_TIMEOUT="60",GDAL_HTTP_MAX_RETRY="2")
     main()
