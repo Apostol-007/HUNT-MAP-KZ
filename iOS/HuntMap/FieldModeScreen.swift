@@ -6,7 +6,25 @@ struct FieldModeScreen: View {
     @ObservedObject var model: FieldModel
     let onReturn: (Track) -> Void
     var onClose: (() -> Void)? = nil
+    var mapContent: ((GeoPoint?, Int, Int) -> AnyView)? = nil
+    var onCoordinate: ((GeoPoint) -> Void)? = nil
+    @State private var mapPoint: GeoPoint?
+    @State private var mapRequest = 1
+    @State private var mapZoom = 0
+    @State private var showCoordinates = false
+    @AppStorage("field.control.speed") private var showSpeed = true
+    @AppStorage("field.control.altitude") private var showAltitude = true
+    @AppStorage("field.control.distance") private var showDistance = true
+    @AppStorage("field.control.compass") private var showCompass = true
+    @AppStorage("field.control.map") private var showMap = true
     @State private var confirmReturn = false
+    @StateObject private var store = FieldModeStore()
+    @AppStorage("field.activeProfile") private var profileID = ""
+    @State private var showProfiles = false
+    private var profile: FieldProfile? {
+        guard let p = FieldProfile(rawValue: profileID), store.allows(p) else { return nil }
+        return p
+    }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var emergency = false
@@ -19,10 +37,16 @@ struct FieldModeScreen: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Полевой режим").font(.headline).accessibilityIdentifier("field_screen_ready")
                         gpsStatus(at: clock.date)
-                        FieldCompass(heading: model.fieldHeading, trueNorth: model.fieldHeadingIsTrue)
-                            .huntSurface()
-                        metrics(at: clock.date)
-                        originCard(at: clock.date)
+                        Button { showProfiles = true } label: {
+                            Label(profile?.title ?? "Базовый режим", systemImage: profile?.symbol ?? "square.grid.2x2")
+                                .frame(maxWidth: .infinity)
+                        }.buttonStyle(.borderedProminent)
+                        if onCoordinate != nil {
+                            Button { showCoordinates = true } label: {
+                                Label("Найти координаты", systemImage: "magnifyingglass")
+                            }.buttonStyle(.bordered)
+                        }
+                        profileContent(at: clock.date)
                         returnControl(at: clock.date)
                         recordingControls
                         HuntAction(title: "Экстренная помощь", symbol: "cross.case") { emergency = true }
@@ -35,6 +59,20 @@ struct FieldModeScreen: View {
             .navigationTitle("Полевой режим")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Готово") { close() }.accessibilityIdentifier("field_close") } }
+            .task { await store.refresh() }
+            .sheet(isPresented: $showProfiles) {
+                FieldProfileShop(store: store) { profileID = $0?.rawValue ?? "" }
+            }
+            .sheet(isPresented: $showCoordinates) {
+                NavigationStack {
+                    CoordinateLookupView { point in
+                        showCoordinates = false
+                        mapPoint = point
+                        mapRequest += 1
+                        onCoordinate?(point)
+                    }.padding().navigationTitle("Координаты")
+                }
+            }
             .sheet(isPresented: $emergency) { EmergencyScreen(model: model).huntModal() }
             .alert("Вернуться по записанному пути?", isPresented: $confirmReturn) {
                 Button("Начать возвращение") {
@@ -51,7 +89,10 @@ struct FieldModeScreen: View {
                 Button("Отмена", role: .cancel) {}
             }
         }
-        .onAppear { model.startFieldHeading() }
+        .onAppear { model.startFieldHeading(); mapPoint = model.coordinate }
+        .onChange(of: model.coordinate) { _, point in
+            if mapPoint == nil, let point { mapPoint = point; mapRequest += 1 }
+        }
         .onDisappear { model.stopFieldHeading() }
         .onChange(of: phase) { _, value in
             if value == .active { model.startFieldHeading() }
@@ -59,6 +100,103 @@ struct FieldModeScreen: View {
         }
     }
 
+    private var compass: some View {
+        FieldCompass(heading: model.fieldHeading, trueNorth: false).huntSurface()
+    }
+    private func fieldMap(height: CGFloat = 300) -> some View {
+        ZStack(alignment: .topTrailing) {
+            if let mapContent {
+                mapContent(mapPoint, mapRequest, mapZoom)
+                    .frame(height: height).clipShape(RoundedRectangle(cornerRadius: 16))
+                VStack {
+                    Button { mapZoom += 1 } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
+                    Button { mapZoom -= 1 } label: { Image(systemName: "minus").frame(width: 44, height: 44) }
+                    Button { mapPoint = model.coordinate; mapRequest += 1 } label: { Image(systemName: "location.fill").frame(width: 44, height: 44) }
+                        .disabled(model.coordinate == nil)
+                }.buttonStyle(.borderedProminent).padding(8)
+            } else {
+                Text("Карта недоступна").frame(maxWidth: .infinity, minHeight: 120)
+            }
+        }
+    }
+    private func quickMarkers(_ kinds: [String], at now: Date) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) {
+            ForEach(kinds, id: \.self) { kind in
+                Button {
+                    if fresh(now), let p = model.coordinate { model.addMarker(at: p, kind: kind) }
+                } label: { Label(kind, systemImage: "mappin.circle").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered).disabled(!fresh(now) || model.coordinate == nil)
+            }
+        }
+    }
+    @ViewBuilder private func profileContent(at now: Date) -> some View {
+        switch profile {
+        case .minimal:
+            fieldMap(height: 460)
+            FieldMetricTile(title: "Магнитный азимут", value: fieldNumber(model.fieldHeading, digits: 0), unit: "°")
+        case .expedition:
+            compass
+            metrics(at: now)
+            originCard(at: now)
+            if fresh(now), let p = model.coordinate {
+                Text(String(format: "%.6f, %.6f", p.latitude, p.longitude)).monospacedDigit().huntSurface()
+            }
+            FieldElevationPanel(track: model.currentTrack)
+            fieldMap()
+        case .hunter:
+            fieldMap(height: 340)
+            quickMarkers(["Следы", "Наблюдение", "Засидка", "Лагерь"], at: now)
+            compass
+            ForEach(model.markers.prefix(5)) { marker in
+                Button {
+                    mapPoint = marker.coordinate; mapRequest += 1
+                } label: {
+                    Label(marker.title, systemImage: "mappin").huntSurface()
+                }.buttonStyle(.plain)
+            }
+        case .offroad:
+            fieldMap(height: 340)
+            quickMarkers(["Брод", "Лагерь", "Заправка", "Препятствие"], at: now)
+            metrics(at: now)
+            compass
+        case .altitude:
+            FieldMetricTile(title: "Высота", value: fieldNumber(fresh(now) ? model.fieldAltitude : nil, digits: 0), unit: "м")
+            FieldElevationPanel(track: model.currentTrack)
+            fieldMap()
+            compass
+        case .night:
+            VStack {
+                fieldMap(height: 340)
+                compass
+                metrics(at: now)
+                originCard(at: now)
+            }.colorMultiply(.red)
+        case .control:
+            DisclosureGroup("Настроить приборы") {
+                Toggle("Скорость", isOn: $showSpeed)
+                Toggle("Высота", isOn: $showAltitude)
+                Toggle("Расстояние", isOn: $showDistance)
+                Toggle("Компас", isOn: $showCompass)
+                Toggle("Карта", isOn: $showMap)
+            }.huntSurface()
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) {
+                if showSpeed { FieldMetricTile(title: "Скорость", value: fieldNumber(fresh(now) ? model.fieldSpeed : nil, digits: 1), unit: "км/ч") }
+                if showAltitude { FieldMetricTile(title: "Высота", value: fieldNumber(fresh(now) ? model.fieldAltitude : nil, digits: 0), unit: "м") }
+                if showDistance { FieldMetricTile(title: "Пройдено", value: fieldNumber(model.currentTrack.map { $0.distanceMeters / 1000 }, digits: 2), unit: "км") }
+            }
+            if showCompass { compass }
+            if showMap { fieldMap() }
+        case .classic:
+            fieldMap(height: 340)
+            compass
+            metrics(at: now)
+            originCard(at: now)
+        case nil:
+            compass
+            metrics(at: now)
+            originCard(at: now)
+        }
+    }
     private func close() { if let onClose { onClose() } else { dismiss() } }
     private func fresh(_ now: Date) -> Bool {
         guard let at = model.fieldFixTime else { return false }
@@ -171,7 +309,7 @@ private struct FieldCompass: View {
                     VStack(spacing: 0) {
                         Image(systemName: "arrowtriangle.up.fill").foregroundStyle(HuntReference.green)
                         Spacer()
-                    }.frame(height: 144).rotationEffect(.degrees(heading))
+                    }.frame(height: 144).rotationEffect(.degrees(-heading))
                 }
                 Text(heading.map { String(Int($0.rounded()) % 360) + "°" } ?? "—")
                     .font(.system(size: 38, weight: .semibold, design: .rounded)).monospacedDigit()

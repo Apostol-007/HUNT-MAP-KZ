@@ -437,7 +437,27 @@ struct MainView: View {
             FieldModeScreen(model: model, onReturn: { track in
                 showFieldMode = false
                 beginFieldReturn(track)
-            }, onClose: { showFieldMode = false })
+            }, onClose: { showFieldMode = false }, mapContent: { point, request, zoom in
+                AnyView(OfflineMapView(zones: showGrounds ? model.zones : [],
+                    groundRevision: model.groundGeometryRevision,
+                    position: model.coordinate, markers: model.markers, track: model.currentTrack,
+                    navigationPath: navigationPath, tileFiles: maps.paths, tileRevision: maps.revision,
+                    offlineRoadLines: online ? [] : offlineRoads.lines,
+                    offlineRoadRevision: offlineRoads.revision,
+                    routingGeneration: hosting.installedRoutes.hashValue,
+                    nativeOfflineStyleURL: nativePacks.styleURL,
+                    protomapsOnlineStyleURL: protomaps.onlineStyleURL,
+                    protomapsOfflineStyleURL: protomaps.offlineStyleURL,
+                    protomapsHybridStyleURL: protomaps.hybridOfflineStyleURL,
+                    online: online, selectedZone: .constant(nil), weatherGrid: nil, weatherLayer: .none,
+                    centerRequest: request, zoomCommand: zoom, focusCoordinate: point))
+            }, onCoordinate: { point in
+                showFieldMode = false
+                tab = .map
+                mapFocus = point
+                centerRequest += 1
+                creatingMapMarker = Marker(title: "Найденная точка", kind: "Точка", coordinate: point)
+            })
         }
     }
 
@@ -1355,7 +1375,14 @@ struct MainView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    HuntSearchField(text: $searchText, placeholder: "Название угодья или метки")
+                    HuntSearchField(text: $searchText, placeholder: "Название, метка или координаты")
+                    CoordinateLookupView { point in
+                        showSearch = false
+                        tab = .map
+                        mapFocus = point
+                        centerRequest += 1
+                        creatingMapMarker = Marker(title: "Найденная точка", kind: "Точка", coordinate: point)
+                    }
                     let grounds = model.zones.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
                     let marks = model.markers.filter { searchText.isEmpty || $0.title.localizedCaseInsensitiveContains(searchText) }
                     Text("Охотугодья · \(grounds.count)").font(.subheadline.bold()).foregroundStyle(HuntReference.muted)
