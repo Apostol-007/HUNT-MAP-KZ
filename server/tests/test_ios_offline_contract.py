@@ -470,7 +470,16 @@ def test_satellite_static_catalog_contract():
     store = (IOS / "OfflineTiles.swift").read_text()
     ui = (IOS / "OfflineManagerScreen.swift").read_text()
     assert "https://maps.qaztrail.kz/satellite/" in store
-    assert "catalog.packages.allSatisfy" in store
+    # Mixed-version migration must not hide all valid cells because one
+    # package is unsupported. The download still independently validates
+    # the selected manifest, file name, size and SHA-256.
+    assert "catalog.packages.filter { $0.valid }" in store
+    assert "(year == 2021 || year == 2025)" in store
+    assert "Set(catalog.packages.map(" in store
+    assert "guard item.valid, satelliteCatalog.contains" in store
+    assert 'file == id + ".mbtiles"' in store
+    assert "try await Self.sha256(file: partial)" in store
+    assert "old.scope_id == pack.scope_id" in store
     assert "satelliteURL == nil" in store
     assert "PackTransfer.validate" in store
     assert "HuntNetworkPolicy.requireOnline()" in store
