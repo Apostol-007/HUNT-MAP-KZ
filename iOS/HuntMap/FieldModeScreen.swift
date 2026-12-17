@@ -7,6 +7,13 @@ struct FieldModeScreen: View {
     let onReturn: (Track) -> Void
     var onClose: (() -> Void)? = nil
     @State private var confirmReturn = false
+    @StateObject private var store = FieldModeStore()
+    @AppStorage("field.activeProfile") private var profileID = ""
+    @State private var showProfiles = false
+    private var profile: FieldProfile? {
+        guard let p = FieldProfile(rawValue: profileID), store.allows(p) else { return nil }
+        return p
+    }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var emergency = false
@@ -19,10 +26,11 @@ struct FieldModeScreen: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Полевой режим").font(.headline).accessibilityIdentifier("field_screen_ready")
                         gpsStatus(at: clock.date)
-                        FieldCompass(heading: model.fieldHeading, trueNorth: model.fieldHeadingIsTrue)
-                            .huntSurface()
-                        metrics(at: clock.date)
-                        originCard(at: clock.date)
+                        Button { showProfiles = true } label: {
+                            Label(profile?.title ?? "Базовый режим", systemImage: profile?.symbol ?? "square.grid.2x2")
+                                .frame(maxWidth: .infinity)
+                        }.buttonStyle(.borderedProminent)
+                        profileContent(at: clock.date)
                         returnControl(at: clock.date)
                         recordingControls
                         HuntAction(title: "Экстренная помощь", symbol: "cross.case") { emergency = true }
@@ -35,6 +43,10 @@ struct FieldModeScreen: View {
             .navigationTitle("Полевой режим")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Готово") { close() }.accessibilityIdentifier("field_close") } }
+            .task { await store.refresh() }
+            .sheet(isPresented: $showProfiles) {
+                FieldProfileShop(store: store) { profileID = $0?.rawValue ?? "" }
+            }
             .sheet(isPresented: $emergency) { EmergencyScreen(model: model).huntModal() }
             .alert("Вернуться по записанному пути?", isPresented: $confirmReturn) {
                 Button("Начать возвращение") {
@@ -59,6 +71,52 @@ struct FieldModeScreen: View {
         }
     }
 
+    private var compass: some View {
+        FieldCompass(heading: model.fieldHeading, trueNorth: false).huntSurface()
+    }
+    @ViewBuilder private func profileContent(at now: Date) -> some View {
+        switch profile {
+        case .minimal:
+            compass
+        case .expedition:
+            compass
+            metrics(at: now)
+            originCard(at: now)
+            if let p = model.coordinate {
+                Text(String(format: "%.6f, %.6f", p.latitude, p.longitude)).monospacedDigit().huntSurface()
+            }
+        case .hunter:
+            compass
+            originCard(at: now)
+            metrics(at: now)
+            Text("Полевые метки").font(.headline)
+            ForEach(model.markers.prefix(5)) { marker in
+                Label(marker.title, systemImage: "mappin").huntSurface()
+            }
+        case .offroad:
+            metrics(at: now)
+            compass
+            originCard(at: now)
+        case .altitude:
+            FieldMetricTile(title: "Высота", value: fieldNumber(fresh(now) ? model.fieldAltitude : nil, digits: 0), unit: "м")
+            metrics(at: now)
+            compass
+        case .night:
+            VStack {
+                compass
+                metrics(at: now)
+                originCard(at: now)
+            }.colorMultiply(.red).preferredColorScheme(.dark)
+        case .control:
+            metrics(at: now)
+            originCard(at: now)
+            compass
+        case .classic, nil:
+            compass
+            metrics(at: now)
+            originCard(at: now)
+        }
+    }
     private func close() { if let onClose { onClose() } else { dismiss() } }
     private func fresh(_ now: Date) -> Bool {
         guard let at = model.fieldFixTime else { return false }
@@ -171,7 +229,7 @@ private struct FieldCompass: View {
                     VStack(spacing: 0) {
                         Image(systemName: "arrowtriangle.up.fill").foregroundStyle(HuntReference.green)
                         Spacer()
-                    }.frame(height: 144).rotationEffect(.degrees(heading))
+                    }.frame(height: 144).rotationEffect(.degrees(-heading))
                 }
                 Text(heading.map { String(Int($0.rounded()) % 360) + "°" } ?? "—")
                     .font(.system(size: 38, weight: .semibold, design: .rounded)).monospacedDigit()
