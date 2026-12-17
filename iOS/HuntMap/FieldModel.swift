@@ -90,6 +90,8 @@ struct LocalData: Codable {
     @Published private(set) var fieldAltitude: Double?
     @Published private(set) var fieldVerticalAccuracy: Double?
     @Published private(set) var fieldHeading: Double?
+    @Published private(set) var fieldHeadingTime: Date?
+    @Published private(set) var fieldHeadingAccuracy: Double?
     @Published private(set) var fieldHeadingIsTrue = false
     @Published private(set) var fieldCourse: Double?
     @Published private(set) var fieldSpeedAccuracy: Double?
@@ -254,14 +256,16 @@ struct LocalData: Codable {
     }
     func stopFieldHeading() {
         manager.stopUpdatingHeading()
-        fieldHeading = nil
+        fieldHeading = nil; fieldHeadingTime = nil; fieldHeadingAccuracy = nil
     }
     func locationManager(_ manager: CLLocationManager, didUpdateHeading heading: CLHeading) {
         guard heading.headingAccuracy >= 0, heading.headingAccuracy <= 45 else {
-            fieldHeading = nil
+            fieldHeading = nil; fieldHeadingTime = nil; fieldHeadingAccuracy = nil
             return
         }
         fieldHeadingIsTrue = heading.trueHeading >= 0
+        fieldHeadingTime = heading.timestamp
+        fieldHeadingAccuracy = heading.headingAccuracy
         fieldHeading = fieldHeadingIsTrue ? heading.trueHeading : heading.magneticHeading
     }
 
