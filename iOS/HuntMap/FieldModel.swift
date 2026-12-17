@@ -194,7 +194,7 @@ struct LocalData: Codable {
     func startFieldHeading() {
         requestGPS()
         if CLLocationManager.headingAvailable() {
-            manager.headingFilter = 3
+            manager.headingFilter = 1
             manager.startUpdatingHeading()
         }
     }
@@ -207,8 +207,9 @@ struct LocalData: Codable {
             fieldHeading = nil
             return
         }
-        fieldHeadingIsTrue = heading.trueHeading >= 0
-        fieldHeading = fieldHeadingIsTrue ? heading.trueHeading : heading.magneticHeading
+        fieldHeadingIsTrue = false
+        guard heading.magneticHeading.isFinite, heading.magneticHeading >= 0 else { fieldHeading = nil; return }
+        fieldHeading = heading.magneticHeading.truncatingRemainder(dividingBy: 360)
     }
 
     func requestGPS() {
