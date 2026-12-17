@@ -37,9 +37,11 @@ PILOT = (76.8, 43.0, 78.0, 44.0)
 # Summer 2025; fixed reproducible season, not a live satellite feed.
 YEAR, QUARTER = 2025, "Q3"
 
-def discover(bounds):
+def discover(bounds, quarter=QUARTER):
+    intervals={"Q2":"2025-04-01T00:00:00Z/2025-06-30T23:59:59Z","Q3":"2025-07-01T00:00:00Z/2025-09-30T23:59:59Z"}
+    if quarter not in intervals: raise ValueError("Unsupported quarter")
     query = {"collections":["sentinel-2-global-mosaics"],"bbox":list(bounds),
-             "datetime":"2025-07-01T00:00:00Z/2025-09-30T23:59:59Z","limit":100}
+             "datetime":intervals[quarter],"limit":100}
     req = urllib.request.Request(SEARCH, data=json.dumps(query).encode(),
                                  headers={"Content-Type":"application/json"})
     with urllib.request.urlopen(req, timeout=60) as res:
@@ -59,7 +61,8 @@ def discover(bounds):
     if not tiles or len(tiles)>32: raise ValueError("No usable mirror tile IDs or too many tiles")
     return sorted(tiles)
 
-def build(root, bounds, tiles):
+def build(root, bounds, tiles, quarter=QUARTER):
+    if quarter not in ("Q2","Q3"): raise ValueError("Unsupported quarter")
     from osgeo import gdal
     gdal.UseExceptions()
     if not gdal.GetDriverByName("WEBP") or "WEBP" not in (gdal.GetDriverByName("MBTiles").GetMetadataItem("DMD_CREATIONOPTIONLIST") or ""):
@@ -73,7 +76,7 @@ def build(root, bounds, tiles):
         catalog=dest/"catalog.json"
         if catalog.exists():
             old=json.loads(catalog.read_text())
-            if old.get("bounds")==list(bounds) and old.get("tiles")==tiles:
+            if old.get("bounds")==list(bounds) and old.get("tiles")==tiles and old.get("period")==f"{YEAR}-{quarter}":
                 p=dest/old["file"]
                 if p.is_file() and digest(p)==old["sha256"]: return old
             raise RuntimeError("Existing v2 catalog differs; keep it for manual inspection")
@@ -86,7 +89,7 @@ def build(root, bounds, tiles):
                 print("SOURCE",tile,flush=True)
                 inputs=[]
                 for band in ("B04","B03","B02"):
-                    src=f"/vsicurl/{BASE}/{YEAR}/{QUARTER}/{tile}/{band}.tif"
+                    src=f"/vsicurl/{BASE}/{YEAR}/{quarter}/{tile}/{band}.tif"
                     # Read only intersecting windows, at a bounded Web Mercator resolution.
                     out=work/f"{tile}-{band}.tif"
                     warp_source("gdalwarp","-overwrite","-t_srs","EPSG:3857","-te_srs","EPSG:4326","-te",*padded,
@@ -115,7 +118,7 @@ def build(root, bounds, tiles):
             rgba=work/"mosaic-rgba.tif"
             run("gdalwarp","-overwrite","-srcnodata","0 0 0","-dstalpha","-wo","UNIFIED_SRC_NODATA=YES","-wm","64","-co","TILED=YES","-co","COMPRESS=DEFLATE",mosaic,rgba)
             package=work/"pilot.mbtiles"
-            run("gdal_translate","-of","MBTILES","-co","TILE_FORMAT=WEBP","-co","QUALITY=82","-co","NAME=QAZ TRAIL Sentinel-2 2025 Q3","-co","DESCRIPTION="+ATTR,rgba,package)
+            run("gdal_translate","-of","MBTILES","-co","TILE_FORMAT=WEBP","-co","QUALITY=82","-co",f"NAME=QAZ TRAIL Sentinel-2 {YEAR} {quarter}","-co","DESCRIPTION="+ATTR,rgba,package)
             run("gdaladdo","-r","average","--config","MBTILES_TILE_FORMAT","WEBP",package,2,4,8,16,32)
             with sqlite3.connect(package) as db:
                 if db.execute("PRAGMA quick_check").fetchone()!=("ok",): raise ValueError("MBTiles integrity")
@@ -124,7 +127,7 @@ def build(root, bounds, tiles):
             # Verify a preview before exposing anything as production.
             preview=work/"preview.png"
             run("gdal_translate","-of","PNG","-outsize","1200","0",rgba,preview)
-            record={"version":2,"source":ATTR,"period":"2025-Q3","bounds":list(bounds),"tiles":tiles,
+            record={"version":2,"source":ATTR,"period":f"{YEAR}-{quarter}","bounds":list(bounds),"tiles":tiles,
                     "file":"pilot.mbtiles","sha256":digest(package),"size_bytes":package.stat().st_size,"levels":levels}
             os.chmod(package,0o644); os.replace(package,dest/"pilot.mbtiles")
             os.chmod(preview,0o644); os.replace(preview,dest/"preview.png")
