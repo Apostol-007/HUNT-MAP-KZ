@@ -62,6 +62,13 @@ enum MapBasemap: String, CaseIterable, Identifiable {
         }
     }
 
+    var requiresPRO: Bool {
+        switch self {
+        case .satellite, .hybrid, .topo: return true
+        default: return false
+        }
+    }
+
     var requiresMapTilerKey: Bool {
         switch self {
         case .topo: return true
