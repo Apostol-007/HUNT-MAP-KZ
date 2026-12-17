@@ -237,6 +237,7 @@ struct HostingZonePack: Decodable, Identifiable {
         }
     }
     func installMap(_ pack: HostingMapPack, tiles: OfflineTileStore) async {
+        guard SubscriptionStore.shared.hasPro else { status = "Загрузка новых карт доступна с PRO."; return }
         guard !busy else { return }; busy = true; progress = 0; activePack = pack.name
         defer { busy = false; activePack = "" }
         let temp = folder.appendingPathComponent("map-" + UUID().uuidString + ".mbtiles")
