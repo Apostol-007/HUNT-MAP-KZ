@@ -113,7 +113,7 @@ def overview(request: Request):
         try: migration=json.loads(migration_path.read_text())
         except (OSError,ValueError): pass
     if not isinstance(migration,dict): migration={}
-    migration["converted"]=sum(r.get("period")=="2025-Q3" for r in rows)
+    migration["converted"]=sum(r.get("period") in ("2025-Q3","2025-Q2") for r in rows)
     migration["total"]=len(rows)
     migration["worker"]=builder_state()["state"]
     if migration.get("state")=="running" and migration["worker"] not in ("active","activating"): migration["state"]="interrupted"
