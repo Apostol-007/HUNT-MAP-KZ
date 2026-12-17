@@ -49,11 +49,12 @@ struct OfflineMapView: UIViewRepresentable {
     var onMarkerTap: (UUID) -> Void = { _ in }
     var onViewportChanged: ([Double]) -> Void = { _ in }
 
+    private var satelliteMode: Bool { [MapBasemap.satellite.rawValue, MapBasemap.hybrid.rawValue].contains(mapStyle) }
     private var resolvedStyleURL: URL {
         if online {
             return mapStyle == MapBasemap.protomaps.rawValue ? (protomapsOnlineStyleURL ?? selectedStyle) : selectedStyle
         }
-        if mapStyle == MapBasemap.satellite.rawValue { return OfflineMapStyle.url }
+        if mapStyle == MapBasemap.satellite.rawValue { return protomapsOfflineStyleURL ?? OfflineMapStyle.url }
         if mapStyle == MapBasemap.hybrid.rawValue && !tileFiles.isEmpty {
             return protomapsHybridStyleURL ?? protomapsOfflineStyleURL ?? OfflineMapStyle.url
         }
@@ -89,7 +90,9 @@ struct OfflineMapView: UIViewRepresentable {
         context.coordinator.onMarkerTap = onMarkerTap
         context.coordinator.onViewportChanged = onViewportChanged
         context.coordinator.isOffline = !online
-        context.coordinator.hybridOffline = !online && mapStyle == MapBasemap.hybrid.rawValue
+        context.coordinator.hybridOffline = !online && satelliteMode
+        context.coordinator.onlineSatellite = online && satelliteMode
+        context.coordinator.satelliteHybrid = mapStyle == MapBasemap.hybrid.rawValue
         context.coordinator.routingGeneration = routingGeneration
         let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
         longPress.minimumPressDuration = 0.55
@@ -135,8 +138,12 @@ struct OfflineMapView: UIViewRepresentable {
         let needsRoadRefresh = context.coordinator.isOffline != !online ||
                                context.coordinator.routingGeneration != routingGeneration
         context.coordinator.isOffline = !online
-        let nextHybrid = !online && mapStyle == MapBasemap.hybrid.rawValue
-        if context.coordinator.hybridOffline != nextHybrid {
+        let nextHybrid = !online && satelliteMode
+        let nextSatellite = online && satelliteMode
+        let nextLabels = mapStyle == MapBasemap.hybrid.rawValue
+        if context.coordinator.hybridOffline != nextHybrid || context.coordinator.onlineSatellite != nextSatellite || context.coordinator.satelliteHybrid != nextLabels {
+            context.coordinator.onlineSatellite = nextSatellite
+            context.coordinator.satelliteHybrid = nextLabels
             context.coordinator.hybridOffline = nextHybrid
             context.coordinator.invalidateRasterLayout()
         }
@@ -234,6 +241,8 @@ struct OfflineMapView: UIViewRepresentable {
         var onViewportChanged: ([Double]) -> Void = { _ in }
         var isOffline = false
         var hybridOffline = false
+        var onlineSatellite = false
+        var satelliteHybrid = false
         func invalidateRasterLayout() { lastRevision = -1 }
         var routingGeneration = 0
         private var markerAnnotations: [ObjectIdentifier: UUID] = [:]
@@ -531,6 +540,17 @@ struct OfflineMapView: UIViewRepresentable {
                 if let layer = style.layer(withIdentifier: id) { style.removeLayer(layer) }
                 if let source = style.source(withIdentifier: id) { style.removeSource(source) }
             }
+            let remoteID = "qaz-online-satellite"
+            if let layer = style.layer(withIdentifier: remoteID) { style.removeLayer(layer) }
+            if let source = style.source(withIdentifier: remoteID) { style.removeSource(source) }
+            if onlineSatellite {
+                let source = MLNRasterTileSource(identifier: remoteID, tileURLTemplates: ["https://qaztrail.kz/v1/web/satellite/{z}/{x}/{y}?render=2&imagery=2025q3c"], options: [.minimumZoomLevel: 8, .maximumZoomLevel: 13, .tileSize: 256])
+                style.addSource(source)
+                let layer = MLNRasterStyleLayer(identifier: remoteID, source: source)
+                if satelliteHybrid, let anchor = style.layers.first(where: { $0 is MLNLineStyleLayer || $0 is MLNSymbolStyleLayer }) { style.insertLayer(layer, below: anchor) }
+                else { style.addLayer(layer) }
+                return
+            }
             // Hybrid only: use local MBTiles below Protomaps road/trail labels.
             let hasProtomaps = style.source(withIdentifier: "protomaps_0") != nil
             if hasProtomaps && !hybridOffline { return }
@@ -542,7 +562,7 @@ struct OfflineMapView: UIViewRepresentable {
                 let (key, _) = entry
                 guard let template = server.tileTemplate(for: key) else { continue }
                 let id = "hunt-raster-\(index)"
-                let source = MLNRasterTileSource(identifier: id, tileURLTemplates: [template])
+                let source = hybridOffline ? MLNRasterTileSource(identifier: id, tileURLTemplates: [template], options: [.minimumZoomLevel: 8, .maximumZoomLevel: 13, .tileSize: 256]) : MLNRasterTileSource(identifier: id, tileURLTemplates: [template])
                 style.addSource(source)
                 let raster = MLNRasterStyleLayer(identifier: id, source: source)
                 if hasProtomaps && hybridOffline,
