@@ -65,6 +65,8 @@ private enum HuntBackup {
 }
 struct HuntSettingsScreen:View {
     @ObservedObject var model:FieldModel
+    @ObservedObject private var subscription = SubscriptionStore.shared
+    @State private var showSubscription = false
     @ObservedObject var observations:ObservationStore
     @Binding var online:Bool
     @Binding var grounds:Bool
@@ -94,6 +96,10 @@ struct HuntSettingsScreen:View {
     var body:some View {
         NavigationStack {
             Form {
+                Section("Подписка") {
+                    Button(subscription.hasPro ? "QAZ TRAIL PRO · активен" : "QAZ TRAIL PRO · оформить") { showSubscription = true }
+                    Text(subscription.checked ? (subscription.hasPro ? "Премиальные карты доступны" : "Бесплатный тариф") : "Проверяем покупки Apple…").font(.caption)
+                }
                 Section("Карта") {
                     Toggle("Строгий офлайн-режим", isOn: $strictNetworkOffline)
                     Toggle("Онлайн-подложка",isOn:$online).disabled(strictNetworkOffline)
@@ -140,6 +146,7 @@ struct HuntSettingsScreen:View {
             }
             .navigationTitle("Настройки").navigationBarTitleDisplayMode(.inline)
             .onAppear { findRecoveryCopy() }
+            .sheet(isPresented: $showSubscription) { SubscriptionScreen().huntModal() }
             .sheet(isPresented: $sharingBackup) {
                 if let shareURL { BackupActivitySheet(url: shareURL) }
             }
