@@ -85,6 +85,7 @@ import Network
             return
         }
         let maps = hosting.maps.filter { pack in
+            SubscriptionStore.shared.hasPro &&
             !tiles.installed.contains { $0.sha256.lowercased() == pack.sha256.lowercased() }
         }
         var roads: [HostingRoutingPack] = []
@@ -98,6 +99,7 @@ import Network
             if await hosting.needsZoneUpdate(pack) { zones.append(pack) }
         }
         let protos = protomaps.available.filter { pack in
+            SubscriptionStore.shared.hasPro &&
             !protomaps.installed.contains { $0.id == pack.id && $0.sha256.lowercased() == pack.sha256.lowercased() }
         }
         // Valhalla checks its own manifest and SHA; it is a separate optional package.
