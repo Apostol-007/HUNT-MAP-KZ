@@ -8,6 +8,9 @@ import UniformTypeIdentifiers
 struct MainView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var model: FieldModel
+    @ObservedObject private var subscription = SubscriptionStore.shared
+    @State private var showSubscription = false
+    @State private var showLayerSubscription = false
     @StateObject private var maps = OfflineTileStore()
     @StateObject private var hosting = HostingOfflineDownloads()
     @StateObject private var startupSync = StartupSync()
@@ -209,6 +212,7 @@ struct MainView: View {
 
     private var lifecycleLayout: some View {
         AnyView(rootLayout)
+        .task { await subscription.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .huntShake)) { _ in showDiagnostics = true }
         .onAppear {
             HuntPerformance.shared.start()
@@ -241,7 +245,10 @@ struct MainView: View {
             if value == .map { nativePacks.restore() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { HuntPerformance.shared.start() } else { HuntPerformance.shared.stop() }
+            if phase == .active {
+                HuntPerformance.shared.start()
+                Task { await subscription.refresh() }
+            } else { HuntPerformance.shared.stop() }
             model.setForegroundGPS(phase == .active)
             if phase == .active && tab == .services { refreshWeatherOnLaunch() }
         }
@@ -380,6 +387,7 @@ struct MainView: View {
     private var mapPresentation: some View {
         AnyView(importLayout)
         .sheet(isPresented: $showLayers) { layerSheet.huntModal() }
+        .sheet(isPresented: $showSubscription) { SubscriptionScreen().huntModal() }
         .sheet(isPresented: $showReturnPoints) { returnPointsSheet.huntModal() }
         .sheet(isPresented: $showSearch) { mapSearchSheet.huntModal() }
         .sheet(item: $selectedMapMarker) { selection in
@@ -775,7 +783,7 @@ struct MainView: View {
                            protomapsOnlineStyleURL: protomaps.onlineStyleURL,
                            protomapsOfflineStyleURL: protomaps.offlineStyleURL,
                            protomapsHybridStyleURL: protomaps.hybridOfflineStyleURL,
-                           online: effectiveOnlineMap, selectedZone: $zone,
+                           online: effectiveOnlineMap, allowsPremiumOnline: subscription.hasPro, selectedZone: $zone,
                            weatherGrid: tab == .map && weatherLayer != .none ? weatherGrid.grid : nil,
                            weatherLayer: tab == .map ? weatherLayer : .none,
                            followsGPS: (model.recording && !model.paused) || routeGuidance || recordedRouteFollowing,
@@ -2235,20 +2243,26 @@ struct MainView: View {
 
                     ForEach(MapBasemap.allCases) { basemap in
                         let available = basemap.isAvailable(apiKey: MapTilerConfiguration.apiKey)
+                        let premiumLocked = basemap.requiresPRO && !subscription.hasPro
                         Button {
                             guard available, !strictNetworkOffline else { return }
+                            if premiumLocked { showLayerSubscription = true; return }
                             mapStyle = basemap.rawValue
                             online = true
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: basemap.symbol).frame(width: 25)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(basemap.name).font(.subheadline.bold())
+                                    HStack(spacing: 6) {
+                                        Text(basemap.name).font(.subheadline.bold())
+                                        if basemap.requiresPRO { Text("PRO").font(.caption2.bold()).foregroundStyle(HuntReference.green) }
+                                    }
                                     Text(available ? basemap.detail : "Требуется ключ MapTiler")
                                         .font(.caption2).foregroundStyle(HuntReference.muted)
                                 }
                                 Spacer()
-                                if online && mapStyle == basemap.rawValue {
+                                if premiumLocked { Image(systemName: "lock.fill").foregroundStyle(HuntReference.muted) }
+                                else if online && mapStyle == basemap.rawValue {
                                     Image(systemName: "checkmark.circle.fill").foregroundStyle(HuntReference.green)
                                 }
                             }
@@ -2289,6 +2303,7 @@ struct MainView: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .sheet(isPresented: $showLayerSubscription) { SubscriptionScreen().huntModal() }
     }
 
     private var weatherEnabledBinding: Binding<Bool> {
@@ -2724,6 +2739,7 @@ struct MainView: View {
                 ReferenceMenuRow(symbol: "location.north.circle", title: "Полевой режим") { showFieldMode = true }
                 ReferenceMenuRow(symbol: "cross.case", title: "Экстренная помощь") { showEmergency = true }
                 ReferenceMenuRow(symbol: "externaldrive", title: "Офлайн-карты") { showOfflineManager = true }.accessibilityIdentifier("offline_manager_open")
+                ReferenceMenuRow(symbol: "star.circle", title: subscription.hasPro ? "QAZ TRAIL PRO · активен" : "QAZ TRAIL PRO · подписка") { showSubscription = true }
                 ReferenceMenuRow(symbol: "gearshape", title: "Настройки") { showSettings = true }.accessibilityIdentifier("settings_open")
                 Divider().overlay(HuntReference.separator)
                 ReferenceMenuRow(symbol: "info.circle", title: "О приложении") { showAbout = true }
