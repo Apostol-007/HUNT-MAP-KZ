@@ -198,6 +198,7 @@ private struct ProtomapsCatalog: Codable { let schema: String; let packs: [Proto
         await installMissing([item])
     }
     private func installMissing(_ requested: [ProtomapsPack]) async {
+        guard SubscriptionStore.shared.hasPro else { status = "Загрузка новых карт доступна с PRO."; return }
         guard !busy else { return }
         let missing = requested.filter { item in
             !installed.contains(where: { $0.id == item.id && $0.sha256.lowercased() == item.sha256.lowercased() })
@@ -209,6 +210,7 @@ private struct ProtomapsCatalog: Codable { let schema: String; let packs: [Proto
         }
         busy = true; defer { busy = false }
         for (index, item) in missing.enumerated() {
+            guard SubscriptionStore.shared.hasPro else { status = "Подписка завершилась. Сохранённые карты доступны."; break }
             if Task.isCancelled { status = "Скачивание прервано, готовые PMTiles сохранены"; break }
             status = "PMTiles \(index+1)/\(missing.count): \(item.name)"
             progress = 0
