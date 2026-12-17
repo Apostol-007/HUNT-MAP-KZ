@@ -42,8 +42,8 @@ enum MapBasemap: String, CaseIterable, Identifiable {
         case .fiord: return "Акцент на природный рельеф"
         case .threeD: return "Объёмная городская схема"
         case .topo: return "Топография MapTiler"
-        case .satellite: return "Спутниковые снимки MapTiler"
-        case .hybrid: return "Спутник с подписями MapTiler"
+        case .satellite: return "Спутниковые снимки QAZ TRAIL · VPS"
+        case .hybrid: return "Спутник QAZ TRAIL + дороги и подписи"
         }
     }
 
@@ -64,7 +64,7 @@ enum MapBasemap: String, CaseIterable, Identifiable {
 
     var requiresMapTilerKey: Bool {
         switch self {
-        case .topo, .satellite, .hybrid: return true
+        case .topo: return true
         default: return false
         }
     }
@@ -92,7 +92,7 @@ enum MapBasemap: String, CaseIterable, Identifiable {
         switch self {
         case .protomaps: return nil
         case .bright: style = "bright"
-        case .outdoors: style = "liberty"
+        case .outdoors, .satellite, .hybrid: style = "liberty"
         case .light: style = "positron"
         case .dark: style = "dark"
         case .fiord: style = "fiord"
