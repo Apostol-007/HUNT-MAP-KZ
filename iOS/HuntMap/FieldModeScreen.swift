@@ -26,15 +26,15 @@ struct FieldModeScreen: View {
                         gpsStatus(at: clock.date)
                         recordingControls
                         returnControl(at: clock.date)
-                        FieldCompass(heading: model.fieldHeading, trueNorth: model.fieldHeadingIsTrue)
+                        HuntAction(title: "Экстренная помощь", symbol: "cross.case") { emergency = true }
+                            .accessibilityIdentifier("field_sos")
+                        FieldCompass(heading: freshHeading(at: clock.date), trueNorth: model.fieldHeadingIsTrue)
                             .huntSurface()
                         targetCard(at: clock.date)
                         metrics(at: clock.date)
                         originCard(at: clock.date)
                         tripComputer(at: clock.date)
                         gnssDiagnostics(at: clock.date)
-                        HuntAction(title: "Экстренная помощь", symbol: "cross.case") { emergency = true }
-                            .accessibilityIdentifier("field_sos")
                         Text(model.status).font(.caption).foregroundStyle(HuntReference.muted)
                         if !subscription.hasPro {
                             HuntAction(title: "Полевой компьютер · PRO", symbol: "lock.fill") { showSubscription = true }
@@ -90,6 +90,11 @@ struct FieldModeScreen: View {
         guard let at = model.fieldFixTime else { return false }
         return now.timeIntervalSince(at) < 30 && now.timeIntervalSince(at) >= -5
     }
+    private func freshHeading(at now: Date) -> Double? {
+        guard let time = model.fieldHeadingTime, now.timeIntervalSince(time) >= -5, now.timeIntervalSince(time) < 15,
+              let accuracy = model.fieldHeadingAccuracy, accuracy <= 45 else { return nil }
+        return model.fieldHeading
+    }
     private func gpsStatus(at now: Date) -> some View {
         let valid = fresh(now)
         return HStack {
@@ -118,6 +123,7 @@ struct FieldModeScreen: View {
                 Text("Точность скорости: " + fieldNumber(fresh(now) ? model.fieldSpeedAccuracy : nil, digits: 1) + " км/ч")
                 Text("Курс: " + fieldNumber(fresh(now) ? model.fieldCourse : nil, digits: 0) + "°")
                 Text("Точность курса: " + fieldNumber(fresh(now) ? model.fieldCourseAccuracy : nil, digits: 0) + "°")
+                Text("Точность компаса: " + fieldNumber(freshHeading(at: now) != nil ? model.fieldHeadingAccuracy : nil, digits: 0) + "°")
                 Text("GPS, ГЛОНАСС, Galileo, BeiDou и другие системы используются по возможностям устройства. Core Location не раскрывает состав спутников и может использовать Wi-Fi или мобильную сеть.")
                     .foregroundStyle(HuntReference.muted)
             }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)
@@ -177,7 +183,7 @@ struct FieldModeScreen: View {
         let bearing = position.flatMap { p in target.flatMap { FieldNavigation.bearing(from:p,to:$0) } }
         let usableBearing = distance.map { $0 > max(10, model.accuracy ?? 50) } == true ? bearing : nil
         let turn = usableBearing.flatMap { value in
-            model.fieldHeadingIsTrue ? model.fieldHeading.flatMap { FieldNavigation.relativeTurn(target:value, heading:$0) } : nil
+            model.fieldHeadingIsTrue && (model.fieldHeadingAccuracy ?? 180) <= 25 ? freshHeading(at: now).flatMap { FieldNavigation.relativeTurn(target:value, heading:$0) } : nil
         }
         return VStack(alignment: .leading, spacing: 10) {
             Text("Навигация к точке").font(.headline)
