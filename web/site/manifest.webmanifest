@@ -1,0 +1,17 @@
+{
+  "name": "QAZ TRAIL",
+  "short_name": "QAZ TRAIL",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101923",
+  "theme_color": "#111b25",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

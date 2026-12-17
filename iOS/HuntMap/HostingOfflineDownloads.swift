@@ -131,7 +131,8 @@ struct HostingZonePack: Decodable, Identifiable {
         var request = URLRequest(url: try remote(path))
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 8
-        let (data, reply) = try await URLSession.shared.data(for: request)
+        try HuntNetworkPolicy.requireOnline()
+        let (data, reply) = try await HuntNetworkPolicy.data(for: request)
         guard (reply as? HTTPURLResponse)?.statusCode == 200 else { throw HostingError.invalidCatalog }
         return data
     }
@@ -179,7 +180,8 @@ struct HostingZonePack: Decodable, Identifiable {
            (try? await HuntBackgroundWork.digest(destination).lowercased()) == hash.lowercased() { return }
         var request = URLRequest(url: url)
         request.timeoutInterval = 60
-        let (temporary, response) = try await URLSession.shared.download(for: request)
+        try HuntNetworkPolicy.requireOnline()
+        let (temporary, response) = try await HuntNetworkPolicy.download(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200,
               (try? temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) == bytes,
               try await HuntBackgroundWork.digest(temporary).lowercased() == hash.lowercased() else { throw HostingError.corrupt }
@@ -235,6 +237,7 @@ struct HostingZonePack: Decodable, Identifiable {
         }
     }
     func installMap(_ pack: HostingMapPack, tiles: OfflineTileStore) async {
+        guard SubscriptionStore.shared.hasPro else { status = "Загрузка новых карт доступна с PRO."; return }
         guard !busy else { return }; busy = true; progress = 0; activePack = pack.name
         defer { busy = false; activePack = "" }
         let temp = folder.appendingPathComponent("map-" + UUID().uuidString + ".mbtiles")
@@ -374,7 +377,18 @@ struct HostingZonePack: Decodable, Identifiable {
         let directory = folder
         let urls = matching.map { directory.appendingPathComponent($0.id + ".geojson") }
         return try await HuntBackgroundWork.run {
-            let parts = try urls.map { try Task.checkCancellation(); return try Data(contentsOf: $0) }
+            // Bound input memory before decoding. Never silently omit missing road packs.
+            var totalBytes: Int64 = 0
+            for url in urls {
+                try Task.checkCancellation()
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                totalBytes += Int64(size)
+                guard totalBytes <= 32 * 1024 * 1024 else { throw OfflineRouteGraph.RouteError.tooLarge }
+            }
+            let parts = try urls.map {
+                try Task.checkCancellation()
+                return try Data(contentsOf: $0, options: .mappedIfSafe)
+            }
             return try OfflineRouteGraph(geoJSONParts: parts, mode: mode)
         }
     }

@@ -12,10 +12,11 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parent
-PACKS = ROOT / 'packs'
+DATA_ROOT = Path(os.environ.get('QAZ_DATA_ROOT', str(ROOT)))
+PACKS = DATA_ROOT / 'packs'
 app = FastAPI(title='HUNT MAP KZ Pack API (prototype)', version='0.8.0')
-WILDLIFE_PACKS = ROOT / 'wildlife_packs'
-BOUNDARIES = ROOT / 'boundaries'
+WILDLIFE_PACKS = DATA_ROOT / 'wildlife_packs'
+BOUNDARIES = DATA_ROOT / 'boundaries'
 
 class ManifestRecord(BaseModel):
     pack_id: str
@@ -254,3 +255,16 @@ async def weather_grid(bbox: str = Query(..., min_length=7, max_length=100),
         raise HTTPException(422, str(error)) from error
     except Exception:
         raise HTTPException(503, 'Weather provider unavailable')
+
+
+from server.web_map import router as web_router
+app.include_router(web_router)
+
+from server.admin_ops import router as admin_router
+app.include_router(admin_router)
+
+from server.admin_uploads import router as upload_router
+app.include_router(upload_router)
+
+from server.monitoring import router as monitoring_router
+app.include_router(monitoring_router)

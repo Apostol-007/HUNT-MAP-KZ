@@ -61,3 +61,15 @@ Upload both files to `https://create.web-works.kz/maps/valhalla/`. In the iOS ap
 ### Recorded route playback
 
 Every stored GPS track in **Данные → Маршруты** has actions **Показать на карте**, **Воспроизвести: от начала / от конца**, **Пройти от начала / от конца**. MapLibre draws the original recorded points; playback animates a pin across them. Follow mode monitors GPS against the recorded geometry and displays remaining length and off-route deviation. It is a faithful replay of a GPS track, **not** proof that every segment is traversable now or legally accessible.
+
+
+## QAZ TRAIL 5.25.0 — эксплуатация автономных данных
+
+В менеджере офлайн-карт отдельно импортируются лицензированные спутниковые MBTiles и распакованные SRTM HGT (например N43E076.hgt, 1201×1201 или 3601×3601, EGM96). Источник и права на импортированные снимки подтверждает пользователь; обычный обзорный MBTiles не является спутником. HGT не содержит лицензионного манифеста, поэтому храните сведения об источнике отдельно. Проверка высоты доступна в менеджере карт. При запуске можно восстановить назначение и непройденные остановки, пересчитав маршрут от GPS. Автоматическое обновление при запуске только при ранее включённой настройке hunt.startup.autoDownloadPackages. Сборка: GitHub Actions ios-unsigned-ipa; тесты: swift test --package-path Core и pytest server/tests. См. IMPLEMENTATION_REPORT.md.
+
+## QAZ TRAIL Cloud
+
+Ubuntu 24.04 deployment: [deploy/README.md](deploy/README.md). Separate loopback-only API; existing hosting remains unchanged.
+
+### QAZ TRAIL address catalog (5.25.9)
+Address V2 downloads use `https://maps.qaztrail.kz/addresses-v2/catalog.json`. Cloud publication confirmed by operator: 473350144 bytes, SHA-256 e3934bc9ca5057fc9d88ddd792bae574cfa14bcecb047f6a0fb5e140fb2dbf5d, 1478918 records, SQLite quick_check and required schema passed, HTTP 206 returned 1024 bytes. Existing installed database and receipt remain valid. Partial downloads from the previous host are not reused. Other package endpoints unchanged; no automatic fallback.

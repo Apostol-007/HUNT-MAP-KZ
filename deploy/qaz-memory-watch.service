@@ -1,0 +1,12 @@
+[Unit]
+Description=QAZ TRAIL background memory safety check
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/qaz-trail/qaz-memory-watch.py
+User=root
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=32M
+TimeoutStartSec=15

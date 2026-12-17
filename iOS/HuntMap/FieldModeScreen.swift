@@ -6,6 +6,11 @@ struct FieldModeScreen: View {
     @ObservedObject var model: FieldModel
     let onReturn: (Track) -> Void
     var onClose: (() -> Void)? = nil
+    @ObservedObject private var subscription = SubscriptionStore.shared
+    @State private var showSubscription = false
+    @State private var targetID: UUID?
+    @State private var solar: FieldAstronomy.Events?
+    @State private var previousBatteryMonitoring = false
     @State private var confirmReturn = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -19,15 +24,21 @@ struct FieldModeScreen: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Полевой режим").font(.headline).accessibilityIdentifier("field_screen_ready")
                         gpsStatus(at: clock.date)
-                        FieldCompass(heading: model.fieldHeading, trueNorth: model.fieldHeadingIsTrue)
-                            .huntSurface()
-                        metrics(at: clock.date)
-                        originCard(at: clock.date)
-                        returnControl(at: clock.date)
                         recordingControls
+                        returnControl(at: clock.date)
                         HuntAction(title: "Экстренная помощь", symbol: "cross.case") { emergency = true }
                             .accessibilityIdentifier("field_sos")
+                        FieldCompass(heading: freshHeading(at: clock.date), trueNorth: model.fieldHeadingIsTrue)
+                            .huntSurface()
+                        targetCard(at: clock.date)
+                        metrics(at: clock.date)
+                        originCard(at: clock.date)
+                        tripComputer(at: clock.date)
+                        gnssDiagnostics(at: clock.date)
                         Text(model.status).font(.caption).foregroundStyle(HuntReference.muted)
+                        if !subscription.hasPro {
+                            HuntAction(title: "Полевой компьютер · PRO", symbol: "lock.fill") { showSubscription = true }
+                        }
                     }.padding(.horizontal, 18).padding(.vertical, 14)
                 }
             }
@@ -36,6 +47,7 @@ struct FieldModeScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Готово") { close() }.accessibilityIdentifier("field_close") } }
             .sheet(isPresented: $emergency) { EmergencyScreen(model: model).huntModal() }
+            .sheet(isPresented: $showSubscription) { SubscriptionScreen().huntModal() }
             .alert("Вернуться по записанному пути?", isPresented: $confirmReturn) {
                 Button("Начать возвращение") {
                     guard let track = model.currentTrack, canReturn(at: Date()) else { return }
@@ -51,8 +63,22 @@ struct FieldModeScreen: View {
                 Button("Отмена", role: .cancel) {}
             }
         }
-        .onAppear { model.startFieldHeading() }
-        .onDisappear { model.stopFieldHeading() }
+        .onAppear {
+            previousBatteryMonitoring = UIDevice.current.isBatteryMonitoringEnabled
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            model.startFieldHeading()
+        }
+        .onDisappear {
+            model.stopFieldHeading()
+            UIDevice.current.isBatteryMonitoringEnabled = previousBatteryMonitoring
+        }
+        .task(id: solarKey) {
+            guard subscription.hasPro, let point = model.coordinate else { solar = nil; return }
+            let day = Date()
+            let zone = TimeZone.current
+            let result = await Task.detached(priority: .utility) { FieldAstronomy.calculate(date: day, point: point, timeZone: zone) }.value
+            if !Task.isCancelled { solar = result }
+        }
         .onChange(of: phase) { _, value in
             if value == .active { model.startFieldHeading() }
             else { model.stopFieldHeading() }
@@ -64,6 +90,11 @@ struct FieldModeScreen: View {
         guard let at = model.fieldFixTime else { return false }
         return now.timeIntervalSince(at) < 30 && now.timeIntervalSince(at) >= -5
     }
+    private func freshHeading(at now: Date) -> Double? {
+        guard let time = model.fieldHeadingTime, now.timeIntervalSince(time) >= -5, now.timeIntervalSince(time) < 15,
+              let accuracy = model.fieldHeadingAccuracy, accuracy <= 45 else { return nil }
+        return model.fieldHeading
+    }
     private func gpsStatus(at now: Date) -> some View {
         let valid = fresh(now)
         return HStack {
@@ -72,7 +103,31 @@ struct FieldModeScreen: View {
             Text(valid ? "GPS ±" + fieldNumber(model.accuracy, digits: 0) + " м" : "Нет свежей GPS-позиции")
                 .font(.subheadline.bold())
             Spacer()
+            let charge = UIDevice.current.batteryLevel
+            Label(charge >= 0 ? "\(Int(charge * 100))%" : "—", systemImage: charge >= 0 && charge <= 0.2 ? "battery.25" : "battery.75")
+                .font(.caption.bold()).foregroundStyle(charge >= 0 && charge <= 0.2 ? Color.orange : HuntReference.muted)
         }.huntSurface()
+    }
+    private func gnssDiagnostics(at now: Date) -> some View {
+        DisclosureGroup("GNSS · диагностика") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Разрешение: " + model.fieldPermissionLabel)
+                Text("Фоновая сессия: " + (model.backgroundGPSReady ? "Разрешена и активирована" : "Не активирована"))
+                if model.fieldPermissionLabel == "При использовании" {
+                    Button("Разрешить фоновую геолокацию") { model.requestBackgroundGPS() }.buttonStyle(.bordered)
+                }
+                Text("Точная геопозиция: " + (model.fieldReducedAccuracy ? "Ограничена iOS" : "Не ограничена настройкой iOS"))
+                Text("Источник: " + (fresh(now) ? model.fieldSource : "Нет свежей позиции"))
+                Text("Возраст: " + (fresh(now) ? model.fieldFixTime.map { String(Int(max(0, now.timeIntervalSince($0)))) + " с" } ?? "—" : "—"))
+                Text("Вертикальная точность: " + fieldNumber(fresh(now) ? model.fieldVerticalAccuracy : nil, digits: 1) + " м")
+                Text("Точность скорости: " + fieldNumber(fresh(now) ? model.fieldSpeedAccuracy : nil, digits: 1) + " км/ч")
+                Text("Курс: " + fieldNumber(fresh(now) ? model.fieldCourse : nil, digits: 0) + "°")
+                Text("Точность курса: " + fieldNumber(fresh(now) ? model.fieldCourseAccuracy : nil, digits: 0) + "°")
+                Text("Точность компаса: " + fieldNumber(freshHeading(at: now) != nil ? model.fieldHeadingAccuracy : nil, digits: 0) + "°")
+                Text("GPS, ГЛОНАСС, Galileo, BeiDou и другие системы используются по возможностям устройства. Core Location не раскрывает состав спутников и может использовать Wi-Fi или мобильную сеть.")
+                    .foregroundStyle(HuntReference.muted)
+            }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+        }.huntSurface().accessibilityIdentifier("gnss_diagnostics")
     }
     private func metrics(at now: Date) -> some View {
         let valid = fresh(now)
@@ -116,6 +171,77 @@ struct FieldModeScreen: View {
             }
         }
     }
+
+    private var solarKey: String {
+        guard subscription.hasPro, let point = model.coordinate else { return "unavailable" }
+        return "\(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)|\(TimeZone.current.identifier)|\((point.latitude * 20).rounded())|\((point.longitude * 20).rounded())"
+    }
+    private func targetCard(at now: Date) -> some View {
+        let target = targetID.flatMap { id in model.markers.first(where: { $0.id == id }) }?.coordinate ?? (targetID == nil ? model.currentTrack?.fixes.first?.point : nil)
+        let position = fresh(now) ? model.coordinate : nil
+        let distance = position.flatMap { p in target.map { GeoMath.meters(p,$0) } }
+        let bearing = position.flatMap { p in target.flatMap { FieldNavigation.bearing(from:p,to:$0) } }
+        let usableBearing = distance.map { $0 > max(10, model.accuracy ?? 50) } == true ? bearing : nil
+        let turn = usableBearing.flatMap { value in
+            model.fieldHeadingIsTrue && (model.fieldHeadingAccuracy ?? 180) <= 25 ? freshHeading(at: now).flatMap { FieldNavigation.relativeTurn(target:value, heading:$0) } : nil
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Навигация к точке").font(.headline)
+            Picker("Цель", selection: $targetID) {
+                Text("Начало трека").tag(nil as UUID?)
+                ForEach(model.markers) { marker in Text(marker.title).tag(Optional(marker.id)) }
+            }.pickerStyle(.menu)
+            HStack(spacing: 16) {
+                if let turn {
+                    Image(systemName: "location.north.line.fill").font(.system(size: 42))
+                        .rotationEffect(.degrees(turn)).foregroundStyle(HuntReference.green)
+                        .accessibilityLabel("Относительное направление")
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(distance.map { fieldNumber($0 / 1000, digits: 2) + " км" } ?? "—").font(.title.bold()).monospacedDigit()
+                    Text("Истинный азимут: " + fieldNumber(usableBearing, digits: 0) + "°").font(.subheadline)
+                    if let turn { Text(abs(turn) < 10 ? "Прямо" : (turn > 0 ? "Вправо " : "Влево ") + fieldNumber(abs(turn), digits: 0) + "°").font(.caption) }
+                    else if distance != nil { Text("Стрелка недоступна: нет точного истинного курса или цель слишком близко.").font(.caption) }
+                }
+            }
+            HStack(spacing: 8) {
+                HuntAction(title: "Метка", symbol: "mappin.and.ellipse") { model.addMarker(kind: "Точка") }
+                HuntAction(title: "Лагерь", symbol: "tent") { model.addMarker(kind: "Лагерь") }
+            }.disabled(!fresh(now) || (model.accuracy ?? .infinity) > 50)
+            Text("Азимут по прямой, не маршрут. Проверяйте рельеф, препятствия и границы.").font(.caption).foregroundStyle(HuntReference.muted)
+        }.huntSurface()
+    }
+    @ViewBuilder private func tripComputer(at now: Date) -> some View {
+        if subscription.hasPro {
+            let stats = model.currentTrack?.statistics
+            let estimate = stats.flatMap { stat in
+                FieldNavigation.returnDuration(distance:stat.distance, movingSpeed:stat.averageMovingSpeed,
+                    movingSeconds:stat.movingSeconds, hasGap:model.currentTrack?.hasDiscontinuity ?? true)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Полевой компьютер · PRO").font(.headline)
+                LazyVGrid(columns:[GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    FieldMetricTile(title: "В движении", value: stats.map { fieldDuration($0.movingSeconds) } ?? "—", unit: "ч:мин:сек")
+                    FieldMetricTile(title: "Остановки", value: stats.map { fieldDuration($0.stoppedSeconds) } ?? "—", unit: "ч:мин:сек")
+                    FieldMetricTile(title: "Средняя в движении", value: fieldNumber(stats?.averageMovingSpeed.map { $0 * 3.6 }, digits: 1), unit: "км/ч")
+                    FieldMetricTile(title: "Макс. скорость", value: fieldNumber(stats?.maximumSpeed.map { $0 * 3.6 }, digits: 1), unit: "км/ч")
+                    FieldMetricTile(title: "Набор высоты", value: fieldNumber(stats?.ascent, digits: 0), unit: "м")
+                    FieldMetricTile(title: "Сброс высоты", value: fieldNumber(stats?.descent, digits: 0), unit: "м")
+                }
+                Text("Возврат всего трека при прежнем темпе: " + (estimate.map { fieldDuration($0) } ?? "—")).font(.subheadline.bold())
+                Text("Оценка по записанной дистанции, без остановок и поправки на рельеф. Не гарантия времени прибытия.").font(.caption).foregroundStyle(HuntReference.muted)
+                if fresh(now), let sunset = solar?.sunset {
+                    Text("Закат: " + sunset.formatted(date: .omitted, time: .shortened))
+                    Text(sunset > now ? "До заката: " + fieldDuration(sunset.timeIntervalSince(now)) : "Солнце уже зашло").font(.subheadline.bold())
+                    if let estimate, sunset > now, estimate >= sunset.timeIntervalSince(now) {
+                        Label("Расчётный возврат может занять оставшееся светлое время", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                    }
+                    Text("Расчёт для открытого горизонта; горы и погода могут сократить светлое время.").font(.caption).foregroundStyle(HuntReference.muted)
+                }
+            }.huntSurface()
+        }
+    }
+
     private var recordingControls: some View {
         VStack(spacing: 10) {
             if model.recording {

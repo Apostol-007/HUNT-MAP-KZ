@@ -1,0 +1,13 @@
+[Unit]
+Description=QAZ TRAIL loopback-only operator SSH daemon
+After=network.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/sshd -t -f /etc/qaz-terminal/sshd_config
+ExecStart=/usr/sbin/sshd -D -e -f /etc/qaz-terminal/sshd_config
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

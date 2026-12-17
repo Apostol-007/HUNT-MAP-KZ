@@ -122,7 +122,8 @@ private struct ProtomapsCatalog: Codable { let schema: String; let packs: [Proto
                 request.cachePolicy = .reloadIgnoringLocalCacheData
                 request.timeoutInterval = 20
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
-                let (data, response) = try await URLSession.shared.data(for: request)
+                try HuntNetworkPolicy.requireOnline()
+                let (data, response) = try await HuntNetworkPolicy.data(for: request)
                 let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
                 guard statusCode == 200 else {
                     failures.append("\(catalog.absoluteString): HTTP \(statusCode)")
@@ -197,6 +198,7 @@ private struct ProtomapsCatalog: Codable { let schema: String; let packs: [Proto
         await installMissing([item])
     }
     private func installMissing(_ requested: [ProtomapsPack]) async {
+        guard SubscriptionStore.shared.hasPro else { status = "Загрузка новых карт доступна с PRO."; return }
         guard !busy else { return }
         let missing = requested.filter { item in
             !installed.contains(where: { $0.id == item.id && $0.sha256.lowercased() == item.sha256.lowercased() })
@@ -208,6 +210,7 @@ private struct ProtomapsCatalog: Codable { let schema: String; let packs: [Proto
         }
         busy = true; defer { busy = false }
         for (index, item) in missing.enumerated() {
+            guard SubscriptionStore.shared.hasPro else { status = "Подписка завершилась. Сохранённые карты доступны."; break }
             if Task.isCancelled { status = "Скачивание прервано, готовые PMTiles сохранены"; break }
             status = "PMTiles \(index+1)/\(missing.count): \(item.name)"
             progress = 0
@@ -220,7 +223,8 @@ private struct ProtomapsCatalog: Codable { let schema: String; let packs: [Proto
                    capacity < item.bytes * 2 + 50_000_000 {
                     throw NSError(domain: "Protomaps", code: 8, userInfo: [NSLocalizedDescriptionKey: "Недостаточно свободного места"])
                 }
-                let (temp, response) = try await URLSession.shared.download(from: url)
+                try HuntNetworkPolicy.requireOnline()
+                let (temp, response) = try await HuntNetworkPolicy.download(from: url)
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                     throw NSError(domain:"Protomaps",code:4,userInfo:[NSLocalizedDescriptionKey:"Ошибка HTTP при скачивании"])
                 }

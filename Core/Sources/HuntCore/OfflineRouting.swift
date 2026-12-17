@@ -6,6 +6,18 @@ public struct OfflineRouteGraph: Sendable {
     public enum TravelMode: String, Codable, Sendable {
         case foot
         case car
+        case bicycle
+        case offroad
+
+        public var costing: String {
+            switch self { case .foot: return "pedestrian"; case .car, .offroad: return "auto"; case .bicycle: return "bicycle" }
+        }
+        public var title: String {
+            switch self { case .foot: return "Пешком"; case .car: return "Авто"; case .bicycle: return "Велосипед"; case .offroad: return "Грунтовые дороги" }
+        }
+        public var estimatedKmh: Double {
+            switch self { case .foot: return 4.5; case .car: return 40; case .bicycle: return 15; case .offroad: return 20 }
+        }
     }
 
     public enum RouteError: Error, LocalizedError {
@@ -50,6 +62,7 @@ public struct OfflineRouteGraph: Sendable {
     /// Adjacent packs connect only via shared, six-decimal WGS84 nodes.
     /// Crossing geometries without a shared node are never treated as a junction.
     public init(geoJSONParts: [Data], mode: TravelMode = .foot) throws {
+        guard mode == .foot || mode == .car else { throw RouteError.emptyNetwork }
         guard !geoJSONParts.isEmpty else { throw RouteError.emptyNetwork }
         self.mode = mode
         var nodes: [GeoPoint] = []

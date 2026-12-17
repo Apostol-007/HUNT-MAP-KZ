@@ -6,7 +6,7 @@ final class HuntSmokeTests: XCTestCase {
     }
 
     private func capture(_ name: String, app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -15,23 +15,22 @@ final class HuntSmokeTests: XCTestCase {
     private func openApp() -> XCUIApplication {
         let app = XCUIApplication()
         app.launch()
-        let skip = app.buttons["startup_skip"]
         let home = app.buttons["tab_Главная"]
         let deadline = Date().addingTimeInterval(90)
+        // Startup no longer exposes a transient, automatically disappearing button.
+        // Wait for the actual interactive home screen instead of tapping an overlay.
         var ready = false
         while Date() < deadline {
-            // A visible startup gate always takes precedence over underlying controls.
-            if skip.exists {
-                if skip.isHittable { skip.tap() }
-            } else if home.exists && home.isHittable && home.isEnabled {
+            if app.state == .runningForeground && home.exists && home.isHittable && home.isEnabled {
                 ready = true
                 break
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         }
-        XCTAssertTrue(ready, "Startup gate did not release navigation")
-        XCTAssertFalse(skip.exists, "Startup screen still covers the application")
-        XCTAssertTrue(home.isHittable && home.isEnabled)
+        if !ready { capture("failure-startup", app: app) }
+        XCTAssertTrue(ready, "Home screen did not become interactive")
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertFalse(app.buttons["startup_skip"].exists, "Unexpected blocking startup overlay")
         return app
     }
 
@@ -128,7 +127,14 @@ final class HuntSmokeTests: XCTestCase {
         let name=app.textFields["observation_species"]
         XCTAssertTrue(name.waitForExistence(timeout:15))
         name.tap();name.typeText(species)
-        app.buttons["observation_save"].tap()
+        let save = app.buttons["observation_save"]
+        let enabled = NSPredicate(format: "enabled == true")
+        expectation(for: enabled, evaluatedWith: save)
+        waitForExpectations(timeout: 15)
+        save.tap()
+        let editorClosed = NSPredicate(format: "exists == false")
+        expectation(for: editorClosed, evaluatedWith: name)
+        waitForExpectations(timeout: 15)
         let id="observation_record_"+species
         XCTAssertTrue(app.staticTexts[id].waitForExistence(timeout:15))
         app.terminate()
@@ -152,8 +158,17 @@ final class HuntSmokeTests: XCTestCase {
         XCTAssertTrue(backup.isHittable)
         backup.tap()
         let share = app.buttons["backup_share"]
+        let failure = app.staticTexts["backup_error"]
+        let ready = app.staticTexts["backup_status"]
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline && !share.exists && !failure.exists {
+            if ready.exists && ready.label == "Копия подготовлена" { app.swipeUp() }
+            else { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
+        }
+        XCTAssertFalse(failure.exists, failure.exists ? failure.label : "Backup error")
         for _ in 0..<5 { if share.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(share.exists, "Backup creation did not expose a shareable file")
+        XCTAssertTrue(share.isHittable, "Backup share control is not accessible")
         capture("13-backup", app: app)
     }
 

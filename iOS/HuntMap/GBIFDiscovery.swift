@@ -32,7 +32,8 @@ enum GBIFDiscovery {
         var request = URLRequest(url: components.url!)
         request.timeoutInterval = 20
         request.setValue("HUNT-MAP-KZ/0.9 (+https://github.com/; biodiversity viewer)", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        try HuntNetworkPolicy.requireOnline()
+        let (data, response) = try await HuntNetworkPolicy.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 2_000_000 else {
             throw URLError(.badServerResponse)
         }

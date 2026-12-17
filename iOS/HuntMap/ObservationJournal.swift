@@ -120,16 +120,18 @@ struct ObservationJournal: View {
     private func makeEntry()->WildlifeObservation {
         let now=Date()
         let fresh=model.fieldFixTime.map {now.timeIntervalSince($0)>=0 && now.timeIntervalSince($0)<30} ?? false
-        let p=fresh ? model.coordinate:nil
+        let p=fresh && model.coordinate?.valid == true ? model.coordinate:nil
+        let accuracy = model.accuracy.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        let altitude = model.fieldAltitude.flatMap { $0.isFinite ? $0 : nil }
         let ground=p.flatMap {point in model.zones.first{$0.contains(point)}}
         var snapshot:ObservationWeather?
         if let p,let weather,GeoMath.meters(p,GeoPoint(weather.latitude,weather.longitude))<10000,
            abs(now.timeIntervalSince(weather.current.timestamp))<3600,
            now.timeIntervalSince(weather.retrievedAt)<10800 {
-            snapshot=ObservationWeather(retrievedAt:weather.retrievedAt,forecastAt:weather.current.timestamp,temperatureC:weather.temperatureC,windKmh:weather.current.windSpeedKmh,source:weather.source)
+            snapshot=ObservationWeather(retrievedAt:weather.retrievedAt,forecastAt:weather.current.timestamp,temperatureC:weather.temperatureC.flatMap { $0.isFinite ? $0 : nil },windKmh:weather.current.windSpeedKmh.flatMap { $0.isFinite ? $0 : nil },source:weather.source)
         }
-        return WildlifeObservation(species:"",observedAt:now,point:p,accuracyMeters:p == nil ? nil:model.accuracy,
-            fixAt:p == nil ? nil:model.fieldFixTime,altitudeMeters:p == nil ? nil:model.fieldAltitude,
+        return WildlifeObservation(species:"",observedAt:now,point:p,accuracyMeters:p == nil ? nil:accuracy,
+            fixAt:p == nil ? nil:model.fieldFixTime,altitudeMeters:p == nil ? nil:altitude,
             groundID:ground?.id,groundName:ground?.name,weather:snapshot)
     }
 }

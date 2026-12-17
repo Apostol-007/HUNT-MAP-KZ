@@ -16,7 +16,8 @@ import HuntCore
             var request = URLRequest(url: url)
             request.timeoutInterval = 45
             request.setValue("application/geo+json, application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            try HuntNetworkPolicy.requireOnline()
+            let (data, response) = try await HuntNetworkPolicy.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200,
                   !data.isEmpty, data.count <= 20_000_000 else { throw URLError(.badServerResponse) }
             let path = FileManager.default.temporaryDirectory.appendingPathComponent("ground-\(UUID().uuidString).geojson")
@@ -39,7 +40,8 @@ import HuntCore
             let endpoint = base.appendingPathComponent("v1/grounds/\(groundID)/geojson")
             var request = URLRequest(url: endpoint)
             request.timeoutInterval = 30
-            let (data, response) = try await URLSession.shared.data(for: request)
+            try HuntNetworkPolicy.requireOnline()
+            let (data, response) = try await HuntNetworkPolicy.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 20_000_000 else { throw URLError(.badServerResponse) }
             let path = FileManager.default.temporaryDirectory.appendingPathComponent("boundary-\(UUID().uuidString).geojson")
             defer { try? FileManager.default.removeItem(at: path) }

@@ -19,7 +19,7 @@ private struct BackupContents {
     var observations:[WildlifeObservation]
     var preferences:BackupPreferences
 }
-@MainActor private enum HuntBackup {
+private enum HuntBackup {
     static let names:Set<String>=["field.json","observations.json","settings.json"]
     static func hash(_ bytes:Data)->String {SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()}
     static func encode(_ content:BackupContents)throws->Data {
@@ -65,6 +65,8 @@ private struct BackupContents {
 }
 struct HuntSettingsScreen:View {
     @ObservedObject var model:FieldModel
+    @ObservedObject private var subscription = SubscriptionStore.shared
+    @State private var showSubscription = false
     @ObservedObject var observations:ObservationStore
     @Binding var online:Bool
     @Binding var grounds:Bool
@@ -75,6 +77,9 @@ struct HuntSettingsScreen:View {
     let onDiagnostics:()->Void
     @Environment(\.dismiss) private var dismiss
     @AppStorage("hunt.map.style") private var style="protomaps"
+    @AppStorage("hunt.network.strictOffline") private var strictNetworkOffline = false
+    @AppStorage("hunt.track.autoPause") private var autoTrackPause = false
+    @AppStorage("hunt.gps.power") private var gpsPower = "outdoor"
     @AppStorage("hunt.weather.windMS") private var windMS=false
     @AppStorage("hunt.navigation.voice") private var voiceGuidance=true
     @AppStorage("hunt.navigation.courseUp") private var courseUp=false
@@ -83,20 +88,35 @@ struct HuntSettingsScreen:View {
     @State private var pending:BackupContents?
     @State private var recoveryURL: URL?
     @State private var shareURL:URL?
+    @State private var backupFailure = false
+    @State private var sharingBackup = false
     @State private var status=""
     @State private var showReset=false
     @State private var busy=false
     var body:some View {
         NavigationStack {
             Form {
+                Section("Подписка") {
+                    Button(subscription.hasPro ? "QAZ TRAIL PRO · активен" : "QAZ TRAIL PRO · оформить") { showSubscription = true }
+                    Text(subscription.checked ? (subscription.hasPro ? "Премиальные карты доступны" : "Бесплатный тариф") : "Проверяем покупки Apple…").font(.caption)
+                }
                 Section("Карта") {
-                    Toggle("Онлайн-подложка",isOn:$online)
+                    Toggle("Строгий офлайн-режим", isOn: $strictNetworkOffline)
+                    Toggle("Онлайн-подложка",isOn:$online).disabled(strictNetworkOffline)
+                    Text("Для загрузки новых данных отключите строгий режим. GPS и локальные пакеты доступны.").font(.caption)
                     Toggle("Охотугодья",isOn:$grounds)
                     Toggle("Метки",isOn:$markers)
                     Toggle("GPS на карте",isOn:$gps)
                     Toggle("Треки на карте",isOn:$track)
                 }
                 Section("GPS и навигация") {
+                    Picker("Режим GPS", selection: $gpsPower) {
+                        Text("Navigation").tag("navigation")
+                        Text("Outdoor").tag("outdoor")
+                        Text("Expedition").tag("expedition")
+                    }
+                    Text("Режим применяется при обновлении GPS-сессии; навигация использует высокую точность.").font(.caption)
+                    Toggle("Автопауза записи GPS", isOn: $autoTrackPause)
                     Toggle("Голосовое сопровождение маршрута", isOn: $voiceGuidance)
                     Toggle("Поворот карты по курсу движения", isOn: $courseUp)
                     Text("На экране используется установленный русский голос iOS. В фоне — звуковые уведомления при отклонении и прибытии, если разрешены.").font(.caption)
@@ -108,6 +128,7 @@ struct HuntSettingsScreen:View {
                         if let url=URL(string:UIApplication.openSettingsURLString) {UIApplication.shared.open(url)}
                     }
                 }
+                SafetyMonitoringSettings()
                 Section("Погода") {
                     Toggle("Ветер в м/с",isOn:$windMS)
                     Toggle("Давление в мм рт. ст.",isOn:$pressureMMHG)
@@ -125,6 +146,10 @@ struct HuntSettingsScreen:View {
             }
             .navigationTitle("Настройки").navigationBarTitleDisplayMode(.inline)
             .onAppear { findRecoveryCopy() }
+            .sheet(isPresented: $showSubscription) { SubscriptionScreen().huntModal() }
+            .sheet(isPresented: $sharingBackup) {
+                if let shareURL { BackupActivitySheet(url: shareURL) }
+            }
             .toolbar {ToolbarItem(placement:.topBarTrailing) {Button("Готово"){dismiss()}}}
             .fileImporter(isPresented:$importing,allowedContentTypes:[UTType(filenameExtension:"huntbackup") ?? .data],allowsMultipleSelection:false) { result in
                 do {
@@ -151,17 +176,34 @@ struct HuntSettingsScreen:View {
         Section("Резервное копирование") {
             Text("Файл .huntbackup содержит персональные координаты и фотографии. Не передавайте его посторонним. Карты не включаются.").font(.caption)
             Button("Создать резервную копию") {
-                do {
-                    try model.validateBackupTarget();try observations.validateBackupTarget()
-                    let url=FileManager.default.temporaryDirectory.appendingPathComponent("HUNT-"+UUID().uuidString+".huntbackup")
-                    try HuntBackup.encode(snapshot()).write(to:url,options:[.atomic,.completeFileProtectionUnlessOpen])
-                    shareURL=url;status="Копия подготовлена"
-                } catch {status=error.localizedDescription}
-            }.accessibilityIdentifier("backup_create").disabled(busy)
-            if let shareURL {ShareLink(item:shareURL){Label("Сохранить или передать копию",systemImage:"square.and.arrow.up").accessibilityIdentifier("backup_share")}}
+                guard !busy else { return }
+                busy=true;backupFailure=false;status="Подготовка резервной копии…"
+                Task {
+                    defer { busy=false }
+                    do {
+                        try model.validateBackupSource();try observations.validateBackupTarget()
+                        let content=snapshot()
+                        let url=FileManager.default.temporaryDirectory.appendingPathComponent("HUNT-"+UUID().uuidString+".huntbackup")
+                        try await HuntBackgroundWork.run {
+                            let bytes = try HuntBackup.encode(content)
+                            _ = try HuntBackup.decode(bytes)
+                            try bytes.write(to:url,options:[.atomic,.completeFileProtectionUnlessOpen])
+                        }
+                        shareURL=url;status="Копия подготовлена"
+                    } catch {backupFailure=true;status=error.localizedDescription}
+                }
+            }.accessibilityIdentifier("backup_create").disabled(busy || !model.startupLoaded)
+            if shareURL != nil {
+                Button { sharingBackup = true } label: {
+                    Label("Сохранить или передать копию",systemImage:"square.and.arrow.up")
+                }.accessibilityIdentifier("backup_share")
+            }
             if let recoveryURL {ShareLink(item:recoveryURL) {Label("Последняя страховочная копия",systemImage:"clock.arrow.circlepath")}}
             Button("Восстановить из файла") {importing=true}.accessibilityIdentifier("backup_import").disabled(busy)
-            if !status.isEmpty {Text(status).font(.caption).foregroundStyle(HuntReference.muted)}
+            if !status.isEmpty {
+                Text(status).font(.caption).foregroundStyle(backupFailure ? Color.orange : HuntReference.muted)
+                    .accessibilityIdentifier(backupFailure ? "backup_error" : "backup_status")
+            }
         }
     }
     private func findRecoveryCopy() {
@@ -204,4 +246,12 @@ struct HuntSettingsScreen:View {
             status="Восстановление завершено. Страховочная копия доступна для сохранения."
         } catch {status="Ошибка восстановления: "+error.localizedDescription}
     }
+}
+
+private struct BackupActivitySheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

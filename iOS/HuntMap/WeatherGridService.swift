@@ -223,14 +223,16 @@ struct ForecastGrid: Codable {
                     guard let endpoint = url.url else { throw URLError(.badURL) }
                     var request = URLRequest(url: endpoint)
                     request.timeoutInterval = 16
-                    var (data, response) = try await URLSession.shared.data(for: request)
+                    try HuntNetworkPolicy.requireOnline()
+                    var (data, response) = try await HuntNetworkPolicy.data(for: request)
                     if let http = response as? HTTPURLResponse, http.statusCode == 400 {
                         var fallback = url
                         fallback.queryItems?.removeAll { $0.name == "start_hour" || $0.name == "end_hour" }
                         fallback.queryItems?.append(URLQueryItem(name: "forecast_days", value: "8"))
                         if let fallbackURL = fallback.url {
                             request.url = fallbackURL
-                            (data, response) = try await URLSession.shared.data(for: request)
+                            try HuntNetworkPolicy.requireOnline()
+                            (data, response) = try await HuntNetworkPolicy.data(for: request)
                         }
                     }
                     guard let http = response as? HTTPURLResponse else {
@@ -279,6 +281,8 @@ struct ForecastGrid: Codable {
     }
 
     func load(hourOffset: Int, allowNetwork: Bool = true) {
+        let allowNetwork = allowNetwork && !HuntNetworkPolicy.offline
+        if !allowNetwork { stop() }
         guard (0...167).contains(hourOffset) else { return }
         chosenOffset = hourOffset
         let date = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 3600) * 3600)
@@ -299,6 +303,11 @@ struct ForecastGrid: Codable {
             grid = detailedCache
             cached = true
             status = "Кеш подробного прогноза · обновляем в сети"
+            if allowNetwork, let modified = try? cachePath(region: detailed, date: date).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+               Date().timeIntervalSince(modified) < 3600 {
+                status = "Кеш подробного прогноза · актуален"
+                return
+            }
         } else if let coarseCache = cachedGrid(region: coarse, date: date) {
             grid = coarseCache
             cached = true
@@ -326,6 +335,8 @@ struct ForecastGrid: Codable {
             guard let self else { return }
             defer { if self.requestGeneration == generation { self.loading = false } }
             do {
+                try await Task.sleep(for: .milliseconds(500))
+                try Task.checkCancellation()
                 // Show a low-cost grid first, then refine without blanking the map.
                 if self.grid == nil {
                     let value = try await self.fetchGrid(region: coarse, at: date)
