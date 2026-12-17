@@ -34,17 +34,17 @@ struct SatellitePackage: Codable, Identifiable {
     var valid: Bool {
         id.range(of: "^[NS][0-9]{2}[EW][0-9]{3}$", options: .regularExpression) != nil &&
         file == id + ".mbtiles" && type == "satellite" && format == "mbtiles" &&
-        year == 2021 && license == "CC-BY-4.0" && !attribution.isEmpty &&
+        (year == 2021 || year == 2025) && license == "CC-BY-4.0" && !attribution.isEmpty &&
         bounds.count == 4 && bounds.allSatisfy { $0.isFinite } &&
         bounds[0] >= -180 && bounds[2] <= 180 && bounds[0] < bounds[2] &&
         bounds[1] >= -85 && bounds[3] <= 85 && bounds[1] < bounds[3] &&
-        minzoom == 8 && maxzoom == 13 && size_bytes > 0 && size_bytes <= 200_000_000 &&
+        minzoom == 8 && maxzoom == 13 && size_bytes > 0 && size_bytes <= 500_000_000 &&
         sha256.range(of: "^[a-fA-F0-9]{64}$", options: .regularExpression) != nil
     }
     var pack: PublishedPack {
-        PublishedPack(pack_id: "esa2021-" + id + "-" + sha256.lowercased(),
+        PublishedPack(pack_id: (year == 2021 ? "esa2021-" : "s2-2025-") + id + "-" + sha256.lowercased(),
                       scope: "region", scope_id: id, size_bytes: size_bytes,
-                      sha256: sha256.lowercased(), source_version: "ESA WorldCover 2021",
+                      sha256: sha256.lowercased(), source_version: year == 2021 ? "ESA WorldCover 2021" : "Sentinel-2 2025",
                       license: license + " · " + attribution, verified: false,
                       layers: ["raster-mbtiles", "satellite"])
     }
@@ -131,11 +131,12 @@ private struct SatelliteCatalog: Decodable {
             let catalog = try await HuntBackgroundWork.run {
                 try JSONDecoder().decode(SatelliteCatalog.self, from: Data(contentsOf: file))
             }
-            guard catalog.schema_version == 1, catalog.type == "satellite", catalog.year == 2021,
-                  catalog.packages.count <= 2000, catalog.packages.allSatisfy({ $0.valid }),
+            guard catalog.schema_version == 1, catalog.type == "satellite", [2021, 2025].contains(catalog.year),
+                  catalog.packages.count <= 2000,
                   Set(catalog.packages.map(\.id)).count == catalog.packages.count else { throw StoreError.invalidManifest }
-            satelliteCatalog = catalog.packages
-            message = "Спутник ESA 2021: \(catalog.packages.count) опубликованных участков"
+            satelliteCatalog = catalog.packages.filter { $0.valid }
+            let newer = satelliteCatalog.filter { $0.year == 2025 }.count
+            message = "Спутник: \(satelliteCatalog.count) участков · 2025: \(newer) · неподдерживаемых: \(catalog.packages.count - satelliteCatalog.count)"
         } catch { message = "Спутниковый каталог: \(error.localizedDescription)" }
     }
     func installSatellite(_ item: SatellitePackage) async {
@@ -227,7 +228,9 @@ private struct SatelliteCatalog: Decodable {
             } else { try FileManager.default.moveItem(at: staged, to: target) }
             try? FileManager.default.removeItem(at: partial)
             let previous = installed
-            installed.removeAll { $0.pack_id == pack.pack_id }
+            installed.removeAll { old in
+                old.pack_id == pack.pack_id || (satelliteURL != nil && old.layers.contains("satellite") && old.scope == pack.scope && old.scope_id == pack.scope_id)
+            }
             installed.append(pack)
             do { try persist() }
             catch {
@@ -235,6 +238,8 @@ private struct SatelliteCatalog: Decodable {
                 if satelliteURL != nil { try? FileManager.default.removeItem(at: target) }
                 throw error
             }
+            let activeIDs = Set(installed.map(\.pack_id))
+            for old in previous where !activeIDs.contains(old.pack_id) { try? FileManager.default.removeItem(at: path(for: old)) }
             revision += 1
             message = "Карта установлена, SHA-256 проверен. Источник: \(pack.license)"
         } catch { message = "Установка: \(error.localizedDescription). Частичная загрузка сохранена для продолжения." }
