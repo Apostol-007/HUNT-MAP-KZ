@@ -12,6 +12,8 @@ import re
 import shutil
 import sqlite3
 import tempfile
+import subprocess
+import time
 import urllib.request
 from build_satellite import atomic_json, digest, run
 
@@ -19,6 +21,18 @@ BASE = "https://data.source.coop/tge-labs/sentinel-2-quarterly-cloudless-mosaics
 SEARCH = "https://stac.dataspace.copernicus.eu/v1/search"
 ATTR = "Modified Copernicus Sentinel data 2025, via Taylor Geospatial / Source Cooperative"
 RESERVE = 10 * 1024**3
+
+class SourceUnavailable(RuntimeError):
+    pass
+
+def warp_source(*args):
+    for attempt in range(3):
+        try:
+            run(*args)
+            return
+        except subprocess.CalledProcessError as e:
+            if attempt == 2: raise SourceUnavailable(f"Source warp failed after 3 attempts: {args[-2]}") from e
+            time.sleep(5 * (attempt + 1))
 PILOT = (76.8, 43.0, 78.0, 44.0)
 # Summer 2025; fixed reproducible season, not a live satellite feed.
 YEAR, QUARTER = 2025, "Q3"
@@ -73,7 +87,7 @@ def build(root, bounds, tiles):
                     src=f"/vsicurl/{BASE}/{YEAR}/{QUARTER}/{tile}/{band}.tif"
                     # Read only intersecting windows, at a bounded Web Mercator resolution.
                     out=work/f"{tile}-{band}.tif"
-                    run("gdalwarp","-overwrite","-t_srs","EPSG:3857","-te_srs","EPSG:4326","-te",*padded,
+                    warp_source("gdalwarp","-overwrite","-t_srs","EPSG:3857","-te_srs","EPSG:4326","-te",*padded,
                         "-tr",19.109257071294,19.109257071294,"-tap","-r","bilinear","-srcnodata","-32768","-dstnodata","-32768",
                         "-wm","64","-co","TILED=YES","-co","COMPRESS=DEFLATE",src,out)
                     inputs.append(out)
@@ -99,8 +113,9 @@ def build(root, bounds, tiles):
             rgba=work/"mosaic-rgba.tif"
             run("gdalwarp","-overwrite","-srcnodata","0 0 0","-dstalpha","-wo","UNIFIED_SRC_NODATA=YES","-wm","64","-co","TILED=YES","-co","COMPRESS=DEFLATE",mosaic,rgba)
             package=work/"pilot.mbtiles"
-            run("gdal_translate","-of","MBTILES","-co","TILE_FORMAT=PNG","-co","NAME=QAZ TRAIL Sentinel-2 2025 Q3","-co","DESCRIPTION="+ATTR,rgba,package)
-            run("gdaladdo","-r","average",package,2,4,8,16,32)
+            if not gdal.GetDriverByName("WEBP"): raise RuntimeError("GDAL WebP driver required for compact maps")
+            run("gdal_translate","-of","MBTILES","-co","TILE_FORMAT=WEBP","-co","QUALITY=82","-co","NAME=QAZ TRAIL Sentinel-2 2025 Q3","-co","DESCRIPTION="+ATTR,rgba,package)
+            run("gdaladdo","-r","average","--config","MBTILES_TILE_FORMAT","WEBP",package,2,4,8,16,32)
             with sqlite3.connect(package) as db:
                 if db.execute("PRAGMA quick_check").fetchone()!=("ok",): raise ValueError("MBTiles integrity")
                 levels=db.execute("SELECT zoom_level,count(*) FROM tiles GROUP BY zoom_level ORDER BY zoom_level").fetchall()
