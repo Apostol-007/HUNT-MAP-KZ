@@ -38,9 +38,10 @@ final class LocalMBTilesServer {
             files.removeAll()
             supportedFiles.removeAll()
             var registered: [(String, URL)] = []
-            for (index, file) in urls.enumerated() where file.isFileURL && file.pathExtension.lowercased() == "mbtiles" {
+            for file in urls where file.isFileURL && file.pathExtension.lowercased() == "mbtiles" {
                 guard FileManager.default.fileExists(atPath: file.path) else { continue }
-                let key = "p\(index)"
+                let key = file.deletingPathExtension().lastPathComponent
+                guard key.range(of: "^[A-Za-z0-9_-]{1,120}$", options: .regularExpression) != nil else { continue }
                 guard isRasterMBTiles(file) else { continue }
                 files[key] = file
                 supportedFiles.insert(key)
