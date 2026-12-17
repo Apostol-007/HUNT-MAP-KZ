@@ -150,6 +150,7 @@ private struct SatelliteCatalog: Decodable {
     /// Resume is persisted in a .part file. Only a fully verified SQLite pack becomes visible.
     /// A partial file is bound to the expected content hash, so changed manifests cannot corrupt it.
     func install(_ pack: PublishedPack, satelliteURL: URL? = nil) async {
+        guard SubscriptionStore.shared.hasPro else { message = "Загрузка новых карт доступна с PRO."; return }
         guard !busy else { return }; busy = true; progress = 0; defer { busy = false }
         do {
             guard pack.pack_id.range(of: "^[A-Za-z0-9_-]{1,100}$", options: .regularExpression) != nil,
