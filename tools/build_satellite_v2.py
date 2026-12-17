@@ -62,6 +62,8 @@ def discover(bounds):
 def build(root, bounds, tiles):
     from osgeo import gdal
     gdal.UseExceptions()
+    if not gdal.GetDriverByName("WEBP") or "WEBP" not in (gdal.GetDriverByName("MBTiles").GetMetadataItem("DMD_CREATIONOPTIONLIST") or ""):
+        raise RuntimeError("GDAL MBTiles WebP support required; no source download started")
     dest=root/"maps/satellite-v2"; staging=root/"staging/satellite-v2"
     dest.mkdir(parents=True,exist_ok=True); staging.mkdir(parents=True,exist_ok=True)
     if dest.stat().st_dev!=staging.stat().st_dev: raise RuntimeError("Different filesystems")
@@ -113,7 +115,6 @@ def build(root, bounds, tiles):
             rgba=work/"mosaic-rgba.tif"
             run("gdalwarp","-overwrite","-srcnodata","0 0 0","-dstalpha","-wo","UNIFIED_SRC_NODATA=YES","-wm","64","-co","TILED=YES","-co","COMPRESS=DEFLATE",mosaic,rgba)
             package=work/"pilot.mbtiles"
-            if not gdal.GetDriverByName("WEBP"): raise RuntimeError("GDAL WebP driver required for compact maps")
             run("gdal_translate","-of","MBTILES","-co","TILE_FORMAT=WEBP","-co","QUALITY=82","-co","NAME=QAZ TRAIL Sentinel-2 2025 Q3","-co","DESCRIPTION="+ATTR,rgba,package)
             run("gdaladdo","-r","average","--config","MBTILES_TILE_FORMAT","WEBP",package,2,4,8,16,32)
             with sqlite3.connect(package) as db:
