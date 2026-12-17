@@ -4,7 +4,7 @@ import Network
 
 /// The launch gate never deletes installed content when the network or a manifest fails.
 @MainActor final class StartupSync: ObservableObject {
-    @Published private(set) var presented = true
+    @Published private(set) var presented = false
     @Published private(set) var title = "Проверяем подключение"
     @Published private(set) var detail = "Локальные карты уже доступны"
     @Published private(set) var progress = 0.0
@@ -20,16 +20,11 @@ import Network
     func begin(hosting: HostingOfflineDownloads, tiles: OfflineTileStore,
                protomaps: ProtomapsOfflineStore, model: FieldModel,
                valhalla: ValhallaRoutingStore) {
-        guard startupTask == nil, !cancelled else { return }
-        isDownloading = true
-        releaseTask = Task {
-            do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
-            presented = false
-        }
-        startupTask = Task {
-            await start(hosting: hosting, tiles: tiles, protomaps: protomaps,
-                        model: model, valhalla: valhalla)
-        }
+        // Recovery launch: never automatically download or install large packs.
+        // The existing offline manager remains available for explicit updates.
+        presented = false
+        isDownloading = false
+
     }
 
     func skip() {
