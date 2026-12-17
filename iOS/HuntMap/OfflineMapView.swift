@@ -69,6 +69,7 @@ struct OfflineMapView: UIViewRepresentable {
         let styleURL = resolvedStyleURL
         let view = MLNMapView(frame: .zero, styleURL: styleURL)
         context.coordinator.requestedStyleURL = styleURL
+        context.coordinator.fallbackStyleURL = protomapsOfflineStyleURL ?? OfflineMapStyle.url
         view.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(view)
         NSLayoutConstraint.activate([
@@ -134,6 +135,7 @@ struct OfflineMapView: UIViewRepresentable {
     func updateUIView(_ container: UIView, context: Context) {
         guard let view = context.coordinator.map else { return }
         let targetStyle = resolvedStyleURL
+        context.coordinator.fallbackStyleURL = protomapsOfflineStyleURL ?? OfflineMapStyle.url
         // Update delegate state before a style change can trigger a callback.
         let needsRoadRefresh = context.coordinator.isOffline != !online ||
                                context.coordinator.routingGeneration != routingGeneration
@@ -202,6 +204,7 @@ struct OfflineMapView: UIViewRepresentable {
         }
         weak var map: MLNMapView?
         var requestedStyleURL: URL?
+        var fallbackStyleURL: URL?
         var windOverlay: WindParticlesOverlay?
         var fieldOverlay: WeatherFieldOverlay?
         var groundLabels: GroundLabelsOverlay?
@@ -516,6 +519,10 @@ struct OfflineMapView: UIViewRepresentable {
         func mapView(_ mapView: MLNMapView, didFailLoadingMapWithError error: Error) {
             AppDiagnosticLog.shared.recordError(subsystem: "Карта",
                 operation: "MapLibre загрузка стиля или карты", error: error)
+            if let fallback = fallbackStyleURL, mapView.styleURL != fallback {
+                // Preserve offline map if external vector style failed; do not retry in a loop.
+                mapView.styleURL = fallback
+            }
         }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
@@ -535,9 +542,9 @@ struct OfflineMapView: UIViewRepresentable {
             // Source data can omit name:ru; retain its original value rather than hide it.
             RussianMapLabels.apply(to: style)
             // Remove only layers created here; preserve any other application layers.
-            for index in 0..<max(files.count, 32) {
-                let id = "hunt-raster-\(index)"
-                if let layer = style.layer(withIdentifier: id) { style.removeLayer(layer) }
+            for layer in style.layers where layer.identifier.hasPrefix("hunt-raster-") {
+                let id = layer.identifier
+                style.removeLayer(layer)
                 if let source = style.source(withIdentifier: id) { style.removeSource(source) }
             }
             let remoteID = "qaz-online-satellite"
