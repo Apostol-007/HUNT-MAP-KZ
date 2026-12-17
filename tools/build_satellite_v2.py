@@ -44,8 +44,14 @@ def discover(bounds, quarter=QUARTER):
              "datetime":intervals[quarter],"limit":100}
     req = urllib.request.Request(SEARCH, data=json.dumps(query).encode(),
                                  headers={"Content-Type":"application/json"})
-    with urllib.request.urlopen(req, timeout=60) as res:
-        raw = res.read(8_000_001)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as res:
+                raw = res.read(8_000_001)
+            break
+        except OSError as e:
+            if attempt==2: raise SourceUnavailable(f"STAC {quarter}: {e}") from e
+            time.sleep(5*(attempt+1))
     if len(raw)>8_000_000: raise ValueError("STAC response too large")
     result = json.loads(raw)
     if any(x.get("rel")=="next" for x in result.get("links",[])):
@@ -58,7 +64,8 @@ def discover(bounds, quarter=QUARTER):
         for value in candidates:
             hits = re.findall(r"(?<![A-Z0-9])([0-9]{2}[A-Z]{3}_[0-9]+_[0-9]+)(?![0-9])",value)
             tiles.update(hits)
-    if not tiles or len(tiles)>32: raise ValueError("No usable mirror tile IDs or too many tiles")
+    if not tiles: raise SourceUnavailable(f"No usable mirror tile IDs for {quarter}")
+    if len(tiles)>32: raise ValueError("Too many mirror tile IDs")
     return sorted(tiles)
 
 def build(root, bounds, tiles, quarter=QUARTER):
