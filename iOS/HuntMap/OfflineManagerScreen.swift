@@ -333,8 +333,8 @@ struct OfflineManagerScreen: View {
     }
     private var satelliteSection: some View {
         LazyVStack(alignment: .leading, spacing: 10) {
-            Text("Спутниковые карты ESA · 2021").font(.headline)
-            Text("Sentinel-2, 10 м исходное разрешение, Z8–Z13. © ESA WorldCover, Copernicus Sentinel-2, CC BY 4.0. Снимки не текущие.").font(.caption)
+            Text("Спутниковые карты QAZ TRAIL").font(.headline)
+            Text("Sentinel-2, 10 м исходное разрешение, Z8–Z13. ESA WorldCover 2021 / Copernicus Sentinel-2 2025. Снимки не текущие.").font(.caption)
             HuntAction(title: "Получить спутниковый каталог", symbol: "satellite") {
                 start { await tiles.refreshSatellite() }
             }.disabled(locked || strictNetworkOffline)
@@ -351,7 +351,7 @@ struct OfflineManagerScreen: View {
             ForEach(items.filter { matches($0.name + " " + $0.id, installed: installedIDs.contains($0.pack.pack_id)) }) { item in
                 let ready = installedIDs.contains(item.pack.pack_id)
                 VStack(alignment: .leading, spacing: 8) {
-                    packageTitle(item.id, detail: size(item.size_bytes) + " · Z8–Z13 · 2021", state: ready ? "Установлено" : "Доступно")
+                    packageTitle(item.id, detail: size(item.size_bytes) + " · Z8–Z13 · \(item.year)", state: ready ? "Установлено" : "Доступно")
                     Text(item.name).font(.caption)
                     if !ready {
                         HuntAction(title: "Скачать спутник", symbol: "arrow.down.circle") {
