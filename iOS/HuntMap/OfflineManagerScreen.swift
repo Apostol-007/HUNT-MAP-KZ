@@ -6,6 +6,8 @@ import HuntCore
 
 struct OfflineManagerScreen: View {
     @ObservedObject var hosting: HostingOfflineDownloads
+    @ObservedObject private var subscription = SubscriptionStore.shared
+    @State private var showSubscription = false
     @ObservedObject var tiles: OfflineTileStore
     @ObservedObject var protomaps: ProtomapsOfflineStore
     @ObservedObject var valhalla: ValhallaRoutingStore
@@ -43,6 +45,10 @@ struct OfflineManagerScreen: View {
         (query.isEmpty || name.localizedCaseInsensitiveContains(query)) &&
         (filter == .all || (filter == .installed && installed) || (filter == .missing && !installed))
     }
+    private func startPremium(_ operation: @escaping @MainActor () async -> Void) {
+        guard subscription.hasPro else { showSubscription = true; return }
+        start(operation)
+    }
     private func start(_ operation: @escaping @MainActor () async -> Void) {
         guard !locked, !strictNetworkOffline else { return }
         job = Task { @MainActor in
@@ -55,6 +61,13 @@ struct OfflineManagerScreen: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     summary
+                    if !subscription.hasPro {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Новые карты · PRO").font(.headline)
+                            Text("Сохранённые карты и импорт собственных файлов доступны. Для новых пакетов QAZ TRAIL нужна подписка.").font(.caption)
+                            HuntAction(title: "Посмотреть подписку", symbol: "lock.open") { showSubscription = true }
+                        }.huntSurface()
+                    }
                     readiness
                     terrainControls
                     if let addressControls { addressControls.huntSurface() }
@@ -90,6 +103,7 @@ struct OfflineManagerScreen: View {
                 Button("Отмена", role: .cancel) { deletePack = nil }
             } message: { Text("Удаляется только выбранный PMTiles. Маршруты и метки сохраняются.") }
         }
+        .sheet(isPresented: $showSubscription) { SubscriptionScreen().huntModal() }
         .fileImporter(isPresented: $importingSatellite, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
             if case .success(let urls) = result, let url = urls.first {
                 Task { await tiles.importLocal(url, satellite: true) }
@@ -297,8 +311,8 @@ struct OfflineManagerScreen: View {
                     VStack(alignment: .leading, spacing: 8) {
                         packageTitle(item.name, detail: size(item.bytes) + " · zoom \(item.minzoom)–\(item.maxzoom)", state: current ? "Установлено" : existing == nil ? "Доступно" : "Есть обновление")
                         if !current && availableIDs.contains(item.id) {
-                            HuntAction(title: existing == nil ? "Скачать" : "Обновить", symbol: "arrow.down.circle") {
-                                start { await protomaps.downloadPack(id: item.id) }
+                            HuntAction(title: subscription.hasPro ? (existing == nil ? "Скачать" : "Обновить") : "Скачать / обновить · PRO", symbol: subscription.hasPro ? "arrow.down.circle" : "lock.fill") {
+                                startPremium { await protomaps.downloadPack(id: item.id) }
                             }.disabled(locked || strictNetworkOffline)
                         }
                         if let existing {
@@ -321,8 +335,8 @@ struct OfflineManagerScreen: View {
                     VStack(alignment: .leading, spacing: 8) {
                         packageTitle(item.name, detail: size(item.bytes), state: installed ? "Установлено" : "Доступно")
                         if !installed {
-                            HuntAction(title: "Скачать", symbol: "arrow.down.circle") {
-                                start { await hosting.installMap(item, tiles: tiles) }
+                            HuntAction(title: subscription.hasPro ? "Скачать" : "Скачать · PRO", symbol: subscription.hasPro ? "arrow.down.circle" : "lock.fill") {
+                                startPremium { await hosting.installMap(item, tiles: tiles) }
                             }.disabled(locked || strictNetworkOffline)
                         }
                     }.huntSurface()
@@ -354,8 +368,8 @@ struct OfflineManagerScreen: View {
                     packageTitle(item.id, detail: size(item.size_bytes) + " · Z8–Z13 · \(item.year)", state: ready ? "Установлено" : "Доступно")
                     Text(item.name).font(.caption)
                     if !ready {
-                        HuntAction(title: "Скачать спутник", symbol: "arrow.down.circle") {
-                            start { await tiles.installSatellite(item) }
+                        HuntAction(title: subscription.hasPro ? "Скачать спутник" : "Скачать · PRO", symbol: subscription.hasPro ? "arrow.down.circle" : "lock.fill") {
+                            startPremium { await tiles.installSatellite(item) }
                         }.disabled(locked || strictNetworkOffline)
                     }
                 }.huntSurface()
