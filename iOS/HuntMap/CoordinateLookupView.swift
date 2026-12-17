@@ -5,19 +5,15 @@ struct CoordinateLookupView: View {
     let onFind: (GeoPoint) -> Void
     @State private var latitude = ""
     @State private var longitude = ""
-    private func parse(_ text: String, limit: Double) -> Double? {
-        guard let n = Double(text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")), n.isFinite, abs(n) <= limit else { return nil }
-        return n
-    }
     private var point: GeoPoint? {
-        guard let lat = parse(latitude, limit: 90), let lon = parse(longitude, limit: 180) else { return nil }
-        return GeoPoint(lat, lon)
+        CoordinateParser.point(latitude: latitude, longitude: longitude)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Поиск по координатам · WGS 84").font(.headline)
-            TextField("Широта: 43.256700", text: $latitude).keyboardType(.numbersAndPunctuation).textFieldStyle(.roundedBorder)
-            TextField("Долгота: 76.928400", text: $longitude).keyboardType(.numbersAndPunctuation).textFieldStyle(.roundedBorder)
+            Text("DD, DDM, DMS · например 43°15′24.12″ N").font(.caption).foregroundStyle(.secondary)
+            TextField("Широта: 43.256700", text: $latitude).textInputAutocapitalization(.characters).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+            TextField("Долгота: 76.928400", text: $longitude).textInputAutocapitalization(.characters).autocorrectionDisabled().textFieldStyle(.roundedBorder)
             if point == nil && (!latitude.isEmpty || !longitude.isEmpty) {
                 Text("Широта: −90…90, долгота: −180…180").font(.caption).foregroundStyle(.orange)
             }
