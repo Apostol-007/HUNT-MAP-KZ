@@ -1355,7 +1355,14 @@ struct MainView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    HuntSearchField(text: $searchText, placeholder: "Название угодья или метки")
+                    HuntSearchField(text: $searchText, placeholder: "Название, метка или координаты")
+                    CoordinateLookupView { point in
+                        showSearch = false
+                        tab = .map
+                        mapFocus = point
+                        centerRequest += 1
+                        creatingMapMarker = Marker(title: "Найденная точка", kind: "Точка", coordinate: point)
+                    }
                     let grounds = model.zones.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
                     let marks = model.markers.filter { searchText.isEmpty || $0.title.localizedCaseInsensitiveContains(searchText) }
                     Text("Охотугодья · \(grounds.count)").font(.subheadline.bold()).foregroundStyle(HuntReference.muted)
