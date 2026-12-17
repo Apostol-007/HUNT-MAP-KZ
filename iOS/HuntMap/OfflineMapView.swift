@@ -5,7 +5,11 @@ import HuntCore
 /// MapLibre receives only a locally generated, source-free style and file-backed MBTiles.
 /// No HTTP style, glyph, sprite or tile endpoint is configured by this view.
 struct OfflineMapView: UIViewRepresentable {
-    @AppStorage("hunt.map.style") private var mapStyle = MapBasemap.protomaps.rawValue
+    @AppStorage("hunt.map.style") private var storedMapStyle = MapBasemap.protomaps.rawValue
+    private var mapStyle: String {
+        let selected = MapBasemap(rawValue: storedMapStyle) ?? .outdoors
+        return online && selected.requiresPRO && !allowsPremiumOnline ? MapBasemap.outdoors.rawValue : selected.rawValue
+    }
     private var selectedStyle: URL {
         (MapBasemap(rawValue: mapStyle) ?? .outdoors).styleURL(apiKey: MapTilerConfiguration.apiKey) ?? MapBasemap.outdoors.styleURL(apiKey: "") ?? OfflineMapStyle.url
     }
@@ -27,6 +31,7 @@ struct OfflineMapView: UIViewRepresentable {
     var protomapsOfflineStyleURL: URL? = nil
     var protomapsHybridStyleURL: URL? = nil
     let online: Bool
+    var allowsPremiumOnline = false
     @Binding var selectedZone: GeoZone?
     let weatherGrid: ForecastGrid?
     let weatherLayer: WeatherMapLayer
