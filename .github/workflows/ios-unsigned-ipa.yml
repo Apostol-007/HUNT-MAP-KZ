@@ -22,7 +22,7 @@ on:
       - 'scripts/select_ios_simulator.py'
       - '.github/workflows/ios-unsigned-ipa.yml'
   push:
-    branches: [main, ci/startup-stability-5.21.3]
+    branches: [main, ci/startup-stability-5.21.3, 'fix/**']
     paths:
       - 'iOS/**'
       - 'Core/**'

@@ -1,7 +1,7 @@
 name: QAZ TRAIL - Backend verification
 on:
   push:
-    branches: [main, ci/startup-stability-5.21.3]
+    branches: [main, ci/startup-stability-5.21.3, 'fix/**']
     paths:
       - 'server/**'
       - 'deploy/**'
