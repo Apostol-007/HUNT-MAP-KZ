@@ -7,6 +7,8 @@ import HuntCore
 /// Static HTTPS distribution: no server-side API, passwords, or remote executable content.
 private enum HostingConfiguration {
     static let base = URL(string: "https://create.web-works.kz/maps/")!
+    /// Road packs come from QAZ TRAIL itself: the packs above lacked motorway and trunk roads.
+    static let routing = URL(string: "https://qaztrail.kz/routing/")!
 }
 
 private struct HostingMapCatalog: Decodable {
@@ -110,10 +112,16 @@ struct HostingZonePack: Decodable, Identifiable {
         try JSONEncoder().encode(Array(installedRoutes).sorted()).write(to: folder.appendingPathComponent("installed.json"), options: .atomic)
     }
     private func remote(_ relative: String) throws -> URL {
+        if relative.hasPrefix("routing/") {
+            return try remote(String(relative.dropFirst("routing/".count)), base: HostingConfiguration.routing)
+        }
+        return try remote(relative, base: HostingConfiguration.base)
+    }
+    private func remote(_ relative: String, base: URL) throws -> URL {
         let parts = relative.split(separator: "/").map(String.init)
         guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && $0.range(of: "^[A-Za-z0-9_.-]+$", options: .regularExpression) != nil }),
               !relative.contains("\\") else { throw HostingError.invalidPath }
-        return parts.reduce(HostingConfiguration.base) { $0.appendingPathComponent($1) }
+        return parts.reduce(base) { $0.appendingPathComponent($1) }
     }
     enum HostingError: LocalizedError {
         case invalidPath, invalidCatalog, corrupt, noSpace, noRoute
@@ -232,7 +240,7 @@ struct HostingZonePack: Decodable, Identifiable {
             try persist(); progress = 1
             status = "Дорожная сеть установлена: \(pack.name)"
         } catch {
-            AppDiagnosticLog.shared.recordError(subsystem: "Карты", operation: "Обновление дорог и троп", error: error, endpoint: "create.web-works.kz/maps/routing", usedCache: !installedRoutes.isEmpty)
+            AppDiagnosticLog.shared.recordError(subsystem: "Карты", operation: "Обновление дорог и троп", error: error, endpoint: "qaztrail.kz/routing", usedCache: !installedRoutes.isEmpty)
             status = "Сеть дорог: \(error.localizedDescription)"
         }
     }

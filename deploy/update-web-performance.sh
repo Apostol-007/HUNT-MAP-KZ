@@ -30,6 +30,11 @@ if "gzip_types application/javascript" not in s:
     anchor = " root /var/www/qaztrail;\n"
     if s.count(anchor) != 1: raise SystemExit("Unexpected web root")
     s = s.replace(anchor, anchor + " gzip on; gzip_vary on; gzip_proxied any; gzip_comp_level 5; gzip_min_length 1024;\n gzip_types application/javascript text/javascript text/css application/json application/geo+json application/manifest+json image/svg+xml;\n")
+if "location ^~ /routing/" not in s:
+    anchor = " location /v1/web/satellite/ {"
+    if s.count(anchor) != 1: raise SystemExit("Unexpected tile location")
+    # Offline road packs: served compressed (about five times smaller) and named as GeoJSON.
+    s = s.replace(anchor, ' location ^~ /routing/ { types { application/geo+json geojson; application/json json; } add_header Cache-Control "public, max-age=3600" always; try_files $uri =404; }\n' + anchor)
 conf.write_text(s)
 u = unit.read_text()
 u, n = re.subn(r"--limit-concurrency \d+", "--limit-concurrency 96", u)
