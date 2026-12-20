@@ -14,12 +14,14 @@ document.getElementById("offlineSave").onclick=async()=>{
  if(east-west>30||west< -180||east>180)throw Error("Приблизьте нужный район");
  const z=Math.max(8,Math.min(13,Math.floor(map.getZoom()))),n=2**z;
  const x=l=>Math.max(0,Math.min(n-1,Math.floor((l+180)/360*n))),y=l=>Math.max(0,Math.min(n-1,Math.floor((1-Math.asinh(Math.tan(l*Math.PI/180))/Math.PI)/2*n)));
- const count=(x(east)-x(west)+1)*(y(south)-y(north)+1);
- if(count>400)throw Error("Слишком большая область: приблизьте карту");
- if(!confirm("Скачать "+count+" спутниковых тайлов Z"+z+" для текущей области?"))return;
+ // Overview zooms too: otherwise the saved area is blank when zoomed out offline.
+ const tiles=[];for(let q=8;q<=z;q++){const k=2**(z-q);for(let i=Math.floor(x(west)/k);i<=Math.floor(x(east)/k);i++)for(let j=Math.floor(y(north)/k);j<=Math.floor(y(south)/k);j++)tiles.push(satTile(q,i,j));if(tiles.length>600)break}
+ const count=tiles.length;
+ if(count>600)throw Error("Слишком большая область: приблизьте карту");
+ if(!confirm("Скачать "+count+" спутниковых тайлов Z8–"+z+" для текущей области?"))return;
  let ok=0,fail=0;
- for(let i=x(west);i<=x(east)&&!cancel;i++)for(let j=y(north);j<=y(south)&&!cancel;j++){
- try{const res=await fetch("/v1/web/satellite/"+z+"/"+i+"/"+j+"?render=2",{signal:AbortSignal.timeout(12000)});if(res.status===429)throw Error("rate");if(res.ok&&res.headers.get("content-type")?.startsWith("image/")&&await (await caches.open("qaz-map-data-v1")).match(new URL("/v1/web/satellite/"+z+"/"+i+"/"+j+"?render=2",location.origin).href))ok++;else fail++}catch(e){fail++;if(e.message==="rate")throw Error("Лимит сервера; повторите позже")}
+ for(const url of tiles){if(cancel)break;
+ try{const res=await fetch(url,{signal:AbortSignal.timeout(12000)});if(res.status===429)throw Error("rate");if(res.ok&&res.headers.get("content-type")?.startsWith("image/")&&await (await caches.open("qaz-map-data-v1")).match(url))ok++;else fail++}catch(e){fail++;if(e.message==="rate")throw Error("Лимит сервера; повторите позже")}
  label.textContent="Загрузка: "+(ok+fail)+"/"+count+" · сохранено "+ok;await new Promise(r=>setTimeout(r,100));
  }
  label.textContent=(cancel?"Остановлено":"Завершено")+" · "+ok+" сохранено, "+fail+" недоступно"+(persistent?" · постоянное хранилище":" · браузер может удалить кеш");

@@ -1,0 +1,11 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+const root=path.join(__dirname,"../site"),read=f=>fs.readFileSync(path.join(root,f),"utf8");
+function worker(network){const handlers={},stores=new Map(),origin="https://qaztrail.kz",strip=u=>u.split("?")[0];
+ function cache(name){if(!stores.has(name))stores.set(name,new Map());const m=stores.get(name);return {async match(r,o={}){const u=new URL(r.url||r,origin).href;if(m.has(u))return m.get(u).clone();if(o.ignoreSearch)for(const [k,v] of m)if(strip(k)===strip(u))return v.clone()},async put(r,v){m.set(new URL(r.url||r,origin).href,v)},async keys(){return [...m.keys()]},async delete(k){return m.delete(k)}}}
+ const self={location:{origin},navigator:{onLine:true},addEventListener:(n,f)=>handlers[n]=f};
+ vm.runInNewContext(read("sw.js"),{self,caches:{open:async n=>cache(n)},fetch:network,URL,Request,Response,AbortSignal,Date,Promise,Math,Error});
+ return {cache,async get(url){let p;handlers.fetch({request:new Request(url),respondWith:x=>p=x});return p}}}
+const tile="https://qaztrail.kz/v1/web/satellite/10/730/374?render=2&imagery=2025q3c",ok=(body,at=Date.now())=>new Response(body,{headers:{"content-type":"image/webp",date:new Date(at).toUTCString()}});
+test("every offline download uses the URL that the map requests",()=>{for(const f of ["offline.js","expedition.js"]){assert.ok(!read(f).includes("?render=2"),f);assert.ok(read(f).includes("satTile("),f)}});
+test("tiles saved by older versions are found offline",async()=>{const w=worker(async()=>{throw Error("offline")});await w.cache("qaz-pinned-satellite-v1").put("/v1/web/satellite/10/730/374?render=2",ok("pinned"));assert.equal(await (await w.get(tile)).text(),"pinned")});
+test("a fresh tile is not downloaded again, a stale one is",async()=>{let calls=0;const w=worker(async()=>{calls++;return ok("new")});await w.cache("qaz-map-data-v1").put(tile,ok("saved"));assert.equal(await (await w.get(tile)).text(),"saved");assert.equal(calls,0);await w.cache("qaz-map-data-v1").put(tile,ok("old",Date.now()-8*86400000));assert.equal(await (await w.get(tile)).text(),"new");assert.equal(calls,1)});

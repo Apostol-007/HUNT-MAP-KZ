@@ -1,0 +1,5 @@
+const test=require("node:test"),assert=require("node:assert/strict"),core=require("../site/track-core.js");
+const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),p=(x,at,alt)=>({xy:[x,0],at,alt});
+test("thins jitter, keeps movement and a minute heartbeat",()=>{assert.equal(core.keep(null,p(0,0),distance),true);assert.equal(core.keep(p(0,0),p(2,1000),distance),false);assert.equal(core.keep(p(0,0),p(6,1000),distance),true);assert.equal(core.keep(p(0,0),p(60,500),distance),false);assert.equal(core.keep(p(0,0),p(0,60000),distance),true)});
+test("return is allowed only over known ground",()=>{assert.equal(core.returnable([[p(0,0)],[],[p(40,9)]],distance),true);assert.equal(core.returnable([[p(0,0)],[p(51,9)]],distance),false);assert.equal(core.returnable([[]],distance),false)});
+test("GPX is escaped and omits unknown altitude",()=>{const s=core.gpx({name:'A & <b>',segments:[[p(1,0,850),p(2,1000)],[]]});assert.ok(s.includes("<name>A &amp; &lt;b&gt;</name>"));assert.equal((s.match(/<ele>/g)||[]).length,1);assert.equal((s.match(/<trkseg>/g)||[]).length,1)});

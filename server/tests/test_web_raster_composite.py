@@ -23,7 +23,8 @@ def test_composite_preserves_uncovered_pixels(tmp_path, monkeypatch):
     (tmp_path/"catalog.json").write_text(json.dumps({"packages":rows}))
     result=web_map.satellite(z,x,y,render=2)
     im=Image.open(io.BytesIO(result.body))
-    assert result.media_type=="image/png"
-    assert im.getpixel((32,128))==(200,0,0,255)
+    assert result.media_type=="image/webp"
+    def close(pixel,color): return pixel[3]==255 and all(abs(a-b)<=8 for a,b in zip(pixel,color))
+    assert close(im.getpixel((32,128)),(200,0,0))
     assert im.getpixel((96,128))[3]==0
-    assert im.getpixel((192,128))==(0,200,0,255)
+    assert close(im.getpixel((192,128)),(0,200,0))

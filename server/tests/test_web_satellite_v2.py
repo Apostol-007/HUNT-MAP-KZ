@@ -16,4 +16,5 @@ def test_v2_pilot_overlay(tmp_path, monkeypatch):
         db.execute("CREATE TABLE tiles(zoom_level,tile_column,tile_row,tile_data)")
         db.execute("INSERT INTO tiles VALUES(8,182,161,?)",(b.getvalue(),))
     response=web_map.satellite(8,182,94,render=2)
-    assert Image.open(io.BytesIO(response.body)).getpixel((128,128))==(60,100,40,255)
+    pixel=Image.open(io.BytesIO(response.body)).convert("RGBA").getpixel((128,128))
+    assert pixel[3]==255 and all(abs(a-b)<=8 for a,b in zip(pixel,(60,100,40)))

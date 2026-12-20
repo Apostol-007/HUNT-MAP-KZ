@@ -103,8 +103,9 @@ def satellite(z:int,x:int,y:int,render:int=1):
         except (OSError,ValueError,sqlite3.Error):
             pass
     if canvas is not None and canvas.getbbox():
-        out=BytesIO();canvas.save(out,format="PNG",compress_level=3)
-        return Response(out.getvalue(),media_type="image/png",headers={"Cache-Control":"public, max-age=3600"})
+        # WebP keeps the alpha channel and is several times smaller than PNG.
+        out=BytesIO();canvas.save(out,format="WEBP",quality=82,method=2)
+        return Response(out.getvalue(),media_type="image/webp",headers={"Cache-Control":"public, max-age=3600"})
     raise HTTPException(404,"No published tile")
 
 @router.get("/v1/web/search")
