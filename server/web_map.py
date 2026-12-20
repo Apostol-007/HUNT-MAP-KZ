@@ -1,11 +1,13 @@
 """Read-only web map and private operations endpoints. Nginx protects /ops/."""
 import json
+import math
 import os
 from pathlib import Path
 import sqlite3
 import shutil
 import time
 import re
+from contextlib import closing
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
@@ -13,13 +15,25 @@ router = APIRouter()
 ROOT = Path(os.getenv("QAZ_DATA_ROOT", "/srv/qaz-trail"))
 SAT = ROOT / "maps/satellite"
 
+_json_cache = {}
+
+def cached_json(path):
+    """Parse a published JSON file once per version. Callers must not mutate it."""
+    info = path.stat()
+    key = (info.st_ino, info.st_mtime_ns, info.st_size)
+    hit = _json_cache.get(path)
+    if hit is None or hit[0] != key:
+        hit = (key, json.loads(path.read_text(encoding="utf-8")))
+        _json_cache[path] = hit
+    return hit[1]
+
 def read_catalog():
     path = SAT / "catalog.json"
     if not path.is_file():
         return {"packages": []}
     if path.stat().st_size > 2_000_000:
         raise HTTPException(503, "Catalog too large")
-    return json.loads(path.read_text())
+    return cached_json(path)
 
 @router.get("/v1/web/coverage")
 def coverage():
@@ -35,7 +49,6 @@ def connection(path):
 
 @router.get("/v1/web/satellite/{z}/{x}/{y}")
 def satellite(z:int,x:int,y:int,render:int=1):
-    import math
     if not 8<=z<=13 or not 0<=x<2**z or not 0<=y<2**z:
         raise HTTPException(404)
     n=2**z
@@ -43,16 +56,15 @@ def satellite(z:int,x:int,y:int,render:int=1):
     east=(x+1)/n*360-180
     north=math.degrees(math.atan(math.sinh(math.pi*(1-2*y/n))))
     south=math.degrees(math.atan(math.sinh(math.pi*(1-2*(y+1)/n))))
-    from contextlib import closing
     from io import BytesIO
     from PIL import Image
     canvas = Image.new("RGBA", (256,256)) if render==2 else None
     # Choose overlapping source cells only, never scan every SQLite archive.
     for row in read_catalog().get("packages",[]):
-        if not re.fullmatch(r"[NS][0-9]{2}[EW][0-9]{3}",row["id"]):
-            continue
         b=row["bounds"]
         if b[2]<=west or b[0]>=east or b[3]<=south or b[1]>=north:
+            continue
+        if not re.fullmatch(r"[NS][0-9]{2}[EW][0-9]{3}",row["id"]):
             continue
         path=SAT/(row["id"]+".mbtiles")
         if not path.is_file(): continue
@@ -81,7 +93,7 @@ def satellite(z:int,x:int,y:int,render:int=1):
         try:
             manifest = v2 / "catalog.json"
             if manifest.is_file() and manifest.stat().st_size < 100000:
-                record = json.loads(manifest.read_text())
+                record = cached_json(manifest)
                 if record.get("version")==2 and record.get("file")=="pilot.mbtiles":
                     with closing(connection(v2/"pilot.mbtiles")) as db:
                         tile=db.execute("SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=? LIMIT 1",(z,x,n-1-y)).fetchone()
@@ -96,19 +108,43 @@ def satellite(z:int,x:int,y:int,render:int=1):
     raise HTTPException(404,"No published tile")
 
 @router.get("/v1/web/search")
-def search(q:str=Query(min_length=2,max_length=100)):
+def search(q:str=Query(min_length=2,max_length=100),
+           lat:float|None=Query(None,ge=-90,le=90),lon:float|None=Query(None,ge=-180,le=180)):
+    """Address search. With lat/lon the closest matches come first."""
     words=re.findall(r"[^\W_]+",q,flags=re.UNICODE)[:8]
     if not words:return []
-    match=" AND ".join('"'+w+'"*' for w in words)
+    # Whole words first ("Абая 10" is not "Абая 106"), prefixes fill the rest.
+    exact=" AND ".join('"'+w+'"' for w in words)
+    prefix=" AND ".join('"'+w+'"*' for w in words)
+    near=lat is not None and lon is not None
     path=ROOT/"maps/addresses-v2/kazakhstan_addresses.sqlite"
     if not path.is_file():raise HTTPException(503,"Address index unavailable")
     try:
-        with connection(path) as db:
-            end=time.monotonic()+1
-            db.set_progress_handler(lambda: int(time.monotonic()>end),10000)
-            rows=db.execute("SELECT a.name,a.address,a.house,a.lat,a.lon FROM address_fts JOIN addresses a ON a.id=address_fts.rowid WHERE address_fts MATCH ? ORDER BY rank LIMIT 25",(match,)).fetchall()
+        with closing(connection(path)) as db:
+            columns="SELECT a.id,a.name,a.address,a.house,a.lat,a.lon FROM address_fts JOIN addresses a ON a.id=address_fts.rowid WHERE address_fts MATCH ? "
+            rows=[];failure=None
+            for match in (exact,prefix):
+                # Ranking a very common word can be slow: fall back to unranked matches.
+                orders=[("ORDER BY rank",())]
+                if near:
+                    scale=math.cos(math.radians(lat))**2
+                    orders.insert(0,("ORDER BY (a.lat-?)*(a.lat-?)+(a.lon-?)*(a.lon-?)*?",(lat,lat,lon,lon,scale)))
+                for order,params in orders+[("",())]:
+                    end=time.monotonic()+0.6
+                    db.set_progress_handler(lambda: int(time.monotonic()>end),10000)
+                    try:
+                        found=db.execute(columns+order+" LIMIT 25",(match,*params)).fetchall()
+                    except sqlite3.OperationalError as error:
+                        failure=error
+                        continue
+                    failure=None
+                    seen={row[0] for row in rows}
+                    rows+=[row for row in found if row[0] not in seen]
+                    break
+                if len(rows)>=25: break
+            if failure is not None and not rows: raise failure
     except sqlite3.Error:raise HTTPException(503,"Address query unavailable")
-    return [dict(zip(("name","address","house","lat","lon"),row)) for row in rows]
+    return [dict(zip(("name","address","house","lat","lon"),row[1:])) for row in rows[:25]]
 
 @router.get("/ops/status")
 def status():
@@ -128,7 +164,6 @@ def status():
 @router.get("/v1/web/route")
 def route(points: str = Query(min_length=3, max_length=500),
           mode: str = Query("auto", pattern="^(auto|pedestrian|bicycle)$")):
-    import math
     import urllib.request
     import urllib.error
     try:
@@ -166,7 +201,7 @@ def labels(west:float=Query(ge=-180,le=180),south:float=Query(ge=-90,le=90),
     path=ROOT/"maps/addresses-v2/kazakhstan_addresses.sqlite"
     if not path.is_file(): raise HTTPException(503,"Address index unavailable")
     try:
-        with connection(path) as db:
+        with closing(connection(path)) as db:
             end=time.monotonic()+0.8
             db.set_progress_handler(lambda:int(time.monotonic()>end),10000)
             columns={r[1] for r in db.execute("PRAGMA table_info(addresses)")}
@@ -176,11 +211,12 @@ def labels(west:float=Query(ge=-180,le=180),south:float=Query(ge=-90,le=90),
     except sqlite3.Error: raise HTTPException(503,"Labels unavailable")
 
 
+# The densest published 0.1-degree cell (Almaty) holds about 42 000 addresses.
+ADDRESS_REGION_LIMIT = 60000
+
 @router.get("/v1/web/address-region")
 def address_region(west: float = Query(ge=40, le=90), south: float = Query(ge=39, le=57)):
     """Bounded 0.1-degree export; refuse incomplete regions instead of silently truncating."""
-    from contextlib import closing
-    import math
     if not math.isfinite(west) or not math.isfinite(south):
         raise HTTPException(422, "Invalid region")
     path = ROOT / "maps/addresses-v2/kazakhstan_addresses.sqlite"
@@ -190,9 +226,9 @@ def address_region(west: float = Query(ge=40, le=90), south: float = Query(ge=39
         with closing(connection(path)) as db:
             end = time.monotonic() + 5
             db.set_progress_handler(lambda: int(time.monotonic() > end), 10000)
-            rows = db.execute("SELECT name,address,house,lat,lon FROM addresses WHERE lat>=? AND lat<? AND lon>=? AND lon<? LIMIT 20001", (south,south+0.1,west,west+0.1)).fetchall()
+            rows = db.execute("SELECT name,address,house,lat,lon FROM addresses WHERE lat>=? AND lat<? AND lon>=? AND lon<? LIMIT ?", (south,south+0.1,west,west+0.1,ADDRESS_REGION_LIMIT+1)).fetchall()
     except sqlite3.Error:
         raise HTTPException(503, "Address export unavailable")
-    if len(rows)>20000:
+    if len(rows)>ADDRESS_REGION_LIMIT:
         raise HTTPException(413, "Region exceeds address limit")
     return {"items":[dict(zip(("name","address","house","lat","lon"),r)) for r in rows],"truncated":False}

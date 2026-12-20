@@ -2108,6 +2108,14 @@ struct MainView: View {
                         Text(addressIndexReady ? "Офлайн-поиск по загруженной базе адресов." : "Загрузите базу для поиска новых адресов без интернета.")
                             .font(.caption).foregroundStyle(HuntReference.muted)
                     }
+                    DisclosureGroup("Найти по координатам") {
+                        CoordinateLookupView { point in
+                            showSearch = false
+                            tab = .map
+                            mapFocus = point
+                            centerRequest += 1
+                        }
+                    }
                     if addressLoading { ProgressView("Поиск адресов…") }
                     if !addressMessage.isEmpty {
                         Text(addressMessage).font(.caption).foregroundStyle(HuntReference.muted)

@@ -103,6 +103,12 @@ import Security
             guard enabled,!pendingRevoke else {return}
             do {_ = try await call("position",method:"PUT",credential:token,body:body)
                 if enabled {status="GPS передан · "+Date().formatted(date:.omitted,time:.standard)}
+            } catch let error as NSError where error.domain == "SafetyMonitoring" && error.code == 401 {
+                // The administrator removed this device: stop retrying a dead credential.
+                SecItemDelete(keyQuery as CFDictionary)
+                self.token = nil; enabled = false
+                UserDefaults.standard.set(false, forKey:"safety.monitoring.optIn")
+                status = "Устройство отключено администратором"
             } catch {if enabled {status="Ошибка передачи: "+error.localizedDescription}}
         }
     }

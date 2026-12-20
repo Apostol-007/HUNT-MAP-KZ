@@ -68,6 +68,34 @@ def discover(bounds, quarter=QUARTER):
     if len(tiles)>32: raise ValueError("Too many mirror tile IDs")
     return sorted(tiles)
 
+def fill_pinholes(path, distance=8):
+    """Interpolate isolated missing pixels from their neighbours (8 px = 150 m).
+
+    The mirror has single-pixel gaps that used to reject a whole cell after an
+    hour of work. Larger holes stay transparent in the middle, so the coverage
+    check still refuses a cell with genuinely missing imagery.
+    Valid samples are scaled to 1..255, hence 0 in all bands means no data.
+    """
+    from osgeo import gdal
+    gdal.UseExceptions()
+    ds=gdal.Open(str(path),gdal.GA_Update)
+    alpha=ds.GetRasterBand(4)
+    width,height=ds.RasterXSize,ds.RasterYSize
+    missing=sum(int((alpha.ReadAsArray(0,y,width,min(256,height-y))<255).sum()) for y in range(0,height,256))
+    if not missing: return 0
+    for i in (1,2,3):
+        gdal.FillNodata(ds.GetRasterBand(i),alpha,distance,0)
+    left=0
+    for y in range(0,height,256):
+        h=min(256,height-y)
+        empty=(ds.ReadAsArray(0,y,width,h)[:3]==0).any(axis=0)
+        mask=alpha.ReadAsArray(0,y,width,h)
+        mask[:]=255; mask[empty]=0
+        left+=int(empty.sum())
+        alpha.WriteArray(mask,0,y)
+    ds=None
+    return missing-left
+
 def build(root, bounds, tiles, quarter=QUARTER):
     if quarter not in ("Q2","Q3"): raise ValueError("Unsupported quarter")
     from osgeo import gdal
@@ -124,6 +152,8 @@ def build(root, bounds, tiles, quarter=QUARTER):
             # Derive alpha from actual nodata rather than VRT rectangular footprints.
             rgba=work/"mosaic-rgba.tif"
             run("gdalwarp","-overwrite","-srcnodata","0 0 0","-dstalpha","-wo","UNIFIED_SRC_NODATA=YES","-wm","64","-co","TILED=YES","-co","COMPRESS=DEFLATE",mosaic,rgba)
+            filled=fill_pinholes(rgba)
+            if filled: print("FILLED",filled,"isolated nodata pixels",flush=True)
             package=work/"pilot.mbtiles"
             run("gdal_translate","-of","MBTILES","-co","TILE_FORMAT=WEBP","-co","QUALITY=82","-co",f"NAME=QAZ TRAIL Sentinel-2 {YEAR} {quarter}","-co","DESCRIPTION="+ATTR,rgba,package)
             run("gdaladdo","-r","average","--config","MBTILES_TILE_FORMAT","WEBP",package,2,4,8,16,32)

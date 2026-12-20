@@ -5,6 +5,7 @@ import json
 import os
 import math
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, HTTPException, Header, Query, Request
@@ -97,7 +98,7 @@ def _mbtiles_bounds(path: Path) -> tuple[float, float, float, float] | None:
         if not path.is_file() or path.stat().st_size < 100:
             return None
         uri = "file:" + urllib.parse.quote(str(path)) + "?mode=ro&immutable=1"
-        with sqlite3.connect(uri, uri=True, timeout=1.0) as db:
+        with closing(sqlite3.connect(uri, uri=True, timeout=1.0)) as db:
             db.execute("PRAGMA query_only=ON")
             row = db.execute(
                 "SELECT value FROM metadata WHERE name = 'bounds' LIMIT 1"
@@ -147,6 +148,25 @@ def packs_at_point(lat: float = Query(..., ge=-90, le=90),
     return result
 
 
+_digests: dict[str, tuple[tuple[int, int, int], str]] = {}
+
+def _file_sha256(path: Path) -> str:
+    """Hash a published file once per version, not once per resumed Range request."""
+    info = path.stat()
+    key = (info.st_ino, info.st_size, info.st_mtime_ns)
+    cached = _digests.get(str(path))
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    digest = hashlib.sha256()
+    with path.open('rb') as check:
+        for block in iter(lambda: check.read(1024*1024), b''):
+            digest.update(block)
+    if len(_digests) > 1000:
+        _digests.clear()
+    _digests[str(path)] = (key, digest.hexdigest())
+    return digest.hexdigest()
+
+
 @app.api_route('/v1/packs/{pack_id}', methods=['GET', 'HEAD'])
 def pack(request: Request, pack_id: str, range_header: str | None = Header(default=None, alias='Range'), if_range: str | None = Header(default=None, alias='If-Range')):
     entry=next((p for p in catalog() if p.pack_id == pack_id),None)
@@ -159,11 +179,7 @@ def pack(request: Request, pack_id: str, range_header: str | None = Header(defau
     actual_size=path.stat().st_size
     if actual_size != entry.size_bytes:
         raise HTTPException(503,'Integrity validation failed')
-    digest=hashlib.sha256()
-    with path.open('rb') as check:
-        for block in iter(lambda: check.read(1024*1024), b''):
-            digest.update(block)
-    if digest.hexdigest() != entry.sha256:
+    if _file_sha256(path) != entry.sha256:
         raise HTTPException(503,'Integrity validation failed')
     headers={'Accept-Ranges':'bytes','ETag':'"'+entry.sha256+'"','Cache-Control':'public, max-age=3600'}
     # A changed package cannot be appended to an older partially downloaded version.

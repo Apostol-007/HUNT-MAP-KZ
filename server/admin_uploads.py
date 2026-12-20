@@ -1,5 +1,8 @@
 """Bounded resumable IPA staging. Never overwrite an existing release."""
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Windows development machine; uploads stay disabled there.
+    fcntl = None
 import hashlib
 import json
 import os
@@ -46,6 +49,8 @@ def ensure():
 @contextmanager
 def lock():
     ensure()
+    if fcntl is None:
+        raise HTTPException(503,"Upload locking unavailable on this platform")
     with (STAGE/".lock").open("a") as handle:
         try:
             fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)

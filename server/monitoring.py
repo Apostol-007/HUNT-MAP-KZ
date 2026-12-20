@@ -5,7 +5,7 @@ import os
 import secrets
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from typing import Literal
 from fastapi import APIRouter, Header, HTTPException, Response, Request
 from pydantic import BaseModel, Field, ConfigDict
@@ -18,7 +18,8 @@ def db():
     path = os.environ.get("QAZ_MONITOR_DB", "/srv/qaz-trail/staging/admin-uploads/monitoring.sqlite")
     if not path:
         raise HTTPException(503, "Monitoring storage not configured")
-    with sqlite3.connect(path, timeout=5) as conn:
+    # "with connection" only commits; closing() releases the file descriptor.
+    with closing(sqlite3.connect(path, timeout=5)) as conn, conn:
         conn.row_factory = sqlite3.Row
         conn.execute("""CREATE TABLE IF NOT EXISTS devices (
             id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL,
