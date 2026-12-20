@@ -9,7 +9,7 @@ struct RouteWidgetSnapshot: Codable {
     var speedKmh: Double? = nil
     var averagePaceSecondsPerKm: Double? = nil
     var updatedAt: Date
-    static let empty = RouteWidgetSnapshot(title: "Маршрут не записывается", status: "Откройте HUNT MAP KZ", distanceMeters: 0, elapsedSeconds: 0, pointCount: 0, updatedAt: .now)
+    static let empty = RouteWidgetSnapshot(title: "Маршрут не записывается", status: "Откройте QAZ TRAIL", distanceMeters: 0, elapsedSeconds: 0, pointCount: 0, updatedAt: .now)
 }
 
 enum RouteWidgetStorage {

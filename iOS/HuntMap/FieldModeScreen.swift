@@ -322,8 +322,8 @@ struct EmergencyScreen: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Экстренная помощь").font(.headline).accessibilityIdentifier("sos_screen_ready")
                         locationCard(now: clock.date)
-                        if let point = model.coordinate {
-                            let message = locationMessage(point)
+                        if let last = model.lastKnownPosition {
+                            let message = locationMessage(last)
                             HuntAction(title: copied ? "Скопировано" : "Копировать координаты", symbol: "doc.on.doc") {
                                 UIPasteboard.general.string = message
                                 copied = true
@@ -361,22 +361,23 @@ struct EmergencyScreen: View {
         let battery = UIDevice.current.batteryLevel
         return VStack(alignment: .leading, spacing: 10) {
             Text("Последнее известное местоположение").font(.subheadline.bold())
-            if let p = model.coordinate {
-                Text(String(format: "%.6f°, %.6f°", p.latitude, p.longitude))
+            if let last = model.lastKnownPosition {
+                Text(String(format: "%.6f°, %.6f°", last.point.latitude, last.point.longitude))
                     .font(.system(size: 24, weight: .semibold, design: .monospaced)).minimumScaleFactor(0.6).lineLimit(1)
             } else { Text("GPS-позиция отсутствует").foregroundStyle(.orange) }
-            Text("Точность: ±" + fieldNumber(model.accuracy, digits: 0) + " м")
-            if let time = model.fieldFixTime {
+            Text("Точность: ±" + fieldNumber(model.lastKnownPosition?.accuracy, digits: 0) + " м")
+            if let time = model.lastKnownPosition?.time {
                 Text("Замер: " + time.formatted(date: .abbreviated, time: .standard))
-                if now.timeIntervalSince(time) >= 30 { Text("Позиция устарела").foregroundStyle(.orange) }
+                if now.timeIntervalSince(time) >= 30 { Text("Позиция устарела: " + fieldDuration(now.timeIntervalSince(time)) + " назад").foregroundStyle(.orange) }
             }
             Text("Заряд: " + (battery >= 0 ? String(Int(battery * 100)) + "%" : "—"))
         }.font(.subheadline).huntSurface()
     }
-    private func locationMessage(_ p: GeoPoint) -> String {
+    private func locationMessage(_ last: FieldModel.LastKnownPosition) -> String {
+        let p = last.point
         let coords = String(format: "%.6f, %.6f", p.latitude, p.longitude)
-        let time = model.fieldFixTime?.formatted(date: .abbreviated, time: .standard) ?? "неизвестно"
-        return "HUNT MAP KZ\nПоследняя GPS-позиция: " + coords + "\nВремя замера: " + time + "\nТочность: " + fieldNumber(model.accuracy, digits: 0) + " м"
+        let time = last.time.formatted(date: .abbreviated, time: .standard)
+        return "QAZ TRAIL\nПоследняя GPS-позиция: " + coords + "\nВремя замера: " + time + "\nТочность: " + fieldNumber(last.accuracy, digits: 0) + " м\nhttps://maps.google.com/?q=" + String(format: "%.6f,%.6f", p.latitude, p.longitude)
     }
 }
 

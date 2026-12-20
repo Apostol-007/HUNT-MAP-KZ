@@ -55,7 +55,8 @@ struct Track: Identifiable, Codable {
     var distanceMeters: Double { statistics.distance }
     var hasDiscontinuity: Bool {
         zip(fixes,fixes.dropFirst()).contains { a,b in
-            b.segmentStart == true || b.timestamp.timeIntervalSince(a.timestamp) > 120
+            // A pause that ends where it began leaves no unknown section on the way back.
+            (b.segmentStart == true || b.timestamp.timeIntervalSince(a.timestamp) > 120) && GeoMath.meters(a.point, b.point) > 50
         }
     }
     var sessionEnd: Date? = nil
@@ -156,6 +157,14 @@ struct LocalData: Codable {
     private var foregroundGPS = true
     @Published private(set) var backgroundGPSReady = false
     private var updatingGPS = false
+    private var recordingStep = 5.0
+    /// Survives signal loss on purpose: the emergency screen shows it with its age.
+    @Published private(set) var lastKnownPosition: LastKnownPosition?
+    struct LastKnownPosition: Equatable {
+        let point: GeoPoint
+        let accuracy: Double
+        let time: Date
+    }
     private var needsContinuousGPS: Bool { (recording && !paused) || navigatingRecordedTrack || monitoredGroundID != nil }
     func setForegroundGPS(_ active: Bool) {
         foregroundGPS = active
@@ -164,7 +173,11 @@ struct LocalData: Codable {
     private func reconcileGPS() {
         let power = UserDefaults.standard.string(forKey: "hunt.gps.power") ?? "outdoor"
         manager.desiredAccuracy = navigatingRecordedTrack || power == "navigation" ? kCLLocationAccuracyBest : (power == "expedition" ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyBest)
-        manager.distanceFilter = navigatingRecordedTrack || power == "navigation" ? 3 : (power == "expedition" ? 15 : 5)
+        // A distance filter silences CoreLocation while the hunter stands still: after 30 s
+        // the position expired, the track was split and return-by-track became unavailable.
+        // Receive every fix and thin out the recorded points instead.
+        manager.distanceFilter = kCLDistanceFilterNone
+        recordingStep = navigatingRecordedTrack || power == "navigation" ? 3 : (power == "expedition" ? 15 : 5)
         let authorized = manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse
         let background = manager.authorizationStatus == .authorizedAlways && needsContinuousGPS
         backgroundGPSReady = background
@@ -224,7 +237,7 @@ struct LocalData: Codable {
         super.init()
         manager.delegate=self
         manager.desiredAccuracy=kCLLocationAccuracyBest
-        manager.distanceFilter=5
+        manager.distanceFilter=kCLDistanceFilterNone
         // Root view starts loading only after the first SwiftUI frame.
     }
     private func loadBundledGrounds() {
@@ -553,19 +566,27 @@ struct LocalData: Codable {
         } else { fieldSource = "Геолокация iOS · источник не раскрыт" }
         fieldReducedAccuracy = manager.accuracyAuthorization == .reducedAccuracy
         coordinate=p
+        lastKnownPosition = LastKnownPosition(point: p, accuracy: fix.horizontalAccuracy, time: fix.timestamp)
         SafetyMonitoring.shared.submit(fix)
         status="GPS ±\(Int(fix.horizontalAccuracy)) м"
         checkSelectedGround(fix, point: p)
         updateRecordedGuidance(fix, position: p)
         updateAutomaticPause(fix, position: p)
         if recording && !paused && !automaticallyPaused && fieldStorageReadable {
-            if !newSegment, let last=lastFix, fix.timestamp.timeIntervalSince(last.timestamp)<1 {return}
-            if !newSegment, let last=lastFix {
-                let dt=fix.timestamp.timeIntervalSince(last.timestamp)
-                if dt>120 { newSegment=true }
-                if !newSegment && dt>0 && GeoMath.meters(GeoPoint(last.coordinate.latitude,last.coordinate.longitude),p)/dt>80 {return}
-            }
+            // Implausible jumps are already rejected by GPSContinuityFilter.
+            if let last=lastFix, fix.timestamp.timeIntervalSince(last.timestamp)>120 { newSegment=true }
+            recordPoint(fix, position: p)
+        }
+        lastFix=fix
+        checkProtectedAreas(fix, position: p)
+    }
+
+    private func recordPoint(_ fix: CLLocation, position p: GeoPoint) {
             guard let track = currentTrack else { return }
+            if !newSegment, let last = track.fixes.last,
+               !TrackRecordingPolicy.shouldStore(distance: GeoMath.meters(last.point, p),
+                                                 elapsed: fix.timestamp.timeIntervalSince(last.timestamp),
+                                                 minimumDistance: recordingStep) { return }
             let point = TrackFix(point:p,timestamp:fix.timestamp,accuracy:fix.horizontalAccuracy,altitude:fix.altitude.isFinite ? fix.altitude : 0,verticalAccuracy:fix.altitude.isFinite ? fix.verticalAccuracy : nil,segmentStart:newSegment,speedMetersPerSecond:fix.speed.isFinite && fix.speed >= 0 ? fix.speed:nil)
             do {
                 try TrackPointJournal.append(point, index: track.fixes.count, directory: journalDirectory(track.id))
@@ -578,8 +599,9 @@ struct LocalData: Codable {
             }
             currentTrack?.appendFix(point)
             newSegment=false
-        }
-        lastFix=fix
+    }
+
+    private func checkProtectedAreas(_ fix: CLLocation, position p: GeoPoint) {
         for event in engine.process(GPSFix(position:p,accuracyMeters:fix.horizontalAccuracy,timestamp:fix.timestamp),zones:zones.filter { $0.kind == .protectedArea }) {
             let message:String
             switch event {

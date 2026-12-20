@@ -65,7 +65,7 @@ struct MapMarkerDetails: View {
                                 actionRow("Поделиться меткой", "square.and.arrow.up")
                             }
                             Button { onNavigate(markerID) } label: {
-                                actionRow("Маршрут внутри HUNT MAP KZ", "arrow.triangle.turn.up.right.diamond")
+                                actionRow("Маршрут внутри QAZ TRAIL", "arrow.triangle.turn.up.right.diamond")
                             }
                             Button(role: .destructive) { confirmDelete = true } label: {
                                 actionRow("Удалить метку", "trash", destructive: true)
@@ -106,6 +106,6 @@ struct MapMarkerDetails: View {
     }
 
     private func shareText(_ marker: Marker) -> String {
-        "\(marker.title) · HUNT MAP KZ\nКоординаты: \(marker.coordinate.latitude), \(marker.coordinate.longitude)\nhttps://maps.apple.com/?ll=\(marker.coordinate.latitude),\(marker.coordinate.longitude)"
+        "\(marker.title) · QAZ TRAIL\nКоординаты: \(marker.coordinate.latitude), \(marker.coordinate.longitude)\nhttps://maps.apple.com/?ll=\(marker.coordinate.latitude),\(marker.coordinate.longitude)"
     }
 }
