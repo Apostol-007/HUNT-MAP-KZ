@@ -108,6 +108,32 @@ def satellite(z:int,x:int,y:int,render:int=1):
         return Response(out.getvalue(),media_type="image/webp",headers={"Cache-Control":"public, max-age=3600"})
     raise HTTPException(404,"No published tile")
 
+# Former names people still type.
+RENAMED={"капчагай":"конаев","капшагай":"конаев","нур султан":"астана","нурсултан":"астана"}
+
+def places(db,words,origin):
+    """Towns and villages whose name is exactly the query: they go before streets and shops."""
+    wanted=" ".join(words).casefold()
+    wanted=RENAMED.get(wanted,wanted)
+    match=" AND ".join('"'+w+'"' for w in wanted.split())
+    end=time.monotonic()+0.4
+    db.set_progress_handler(lambda: int(time.monotonic()>end),10000)
+    try:
+        found=db.execute("SELECT a.id,a.name,a.address,a.house,a.lat,a.lon,a.name_ru,a.name_kk FROM address_fts JOIN addresses a ON a.id=address_fts.rowid "
+                         "WHERE address_fts MATCH ? AND a.kind='place' LIMIT 300",(match,)).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    plain=lambda text:" ".join(re.findall(r"[^\W_]+",text or "",flags=re.UNICODE)).casefold()
+    found=[row for row in found if wanted in (plain(row[1]),plain(row[6]),plain(row[7]))]
+    if origin:
+        scale=math.cos(math.radians(origin[0]))**2
+        found.sort(key=lambda row:(row[4]-origin[0])**2+(row[5]-origin[1])**2*scale)
+    result=[]
+    for row in found:
+        # A town is often present twice, as a point and as an outline.
+        if all(abs(row[4]-other[4])>0.1 or abs(row[5]-other[5])>0.1 for other in result):result.append(row[:6])
+    return result[:3]
+
 @router.get("/v1/web/search")
 def search(q:str=Query(min_length=2,max_length=100),
            lat:float|None=Query(None,ge=-90,le=90),lon:float|None=Query(None,ge=-180,le=180)):
@@ -123,7 +149,7 @@ def search(q:str=Query(min_length=2,max_length=100),
     try:
         with closing(connection(path)) as db:
             columns="SELECT a.id,a.name,a.address,a.house,a.lat,a.lon FROM address_fts JOIN addresses a ON a.id=address_fts.rowid WHERE address_fts MATCH ? "
-            rows=[];failure=None
+            rows=places(db,words,(lat,lon) if near else None);failure=None
             for match in (exact,prefix):
                 # Ranking a very common word can be slow: fall back to unranked matches.
                 orders=[("ORDER BY rank",())]
