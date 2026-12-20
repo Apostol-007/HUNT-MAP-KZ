@@ -208,6 +208,7 @@ struct LocalData: Codable {
             self.invalidatePosition("Нет свежей GPS-позиции")
         }
     }
+    private var gpsContinuity = GPSContinuityFilter()
     private var newSegment = true
     @Published private(set) var recoveredSession = false
     private var documentURL:URL {
@@ -513,16 +514,30 @@ struct LocalData: Codable {
         persist()
     }
     func locationManager(_ manager:CLLocationManager,didUpdateLocations locations:[CLLocation]) {
-        guard let fix = locations.last else { return }
-        let age = Date().timeIntervalSince(fix.timestamp)
-        guard age >= -5, age < 30 else { return }
-        if let previous = lastAcceptedTimestamp, fix.timestamp <= previous { return }
-        guard fix.horizontalAccuracy.isFinite, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100 else {
-            invalidatePosition("Недостаточная точность геопозиции")
-            return
+        let now = Date()
+        // CoreLocation may deliver several fixes at once, especially in background.
+        // Process usable samples chronologically instead of discarding the batch.
+        for fix in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
+            let age = now.timeIntervalSince(fix.timestamp)
+            guard age.isFinite, age >= -5, age < 30,
+                  lastAcceptedTimestamp.map({ fix.timestamp > $0 }) ?? true else { continue }
+            guard fix.horizontalAccuracy.isFinite, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100 else {
+                // One coarse fix must not erase a still valid position or split the track.
+                // scheduleFixExpiry clears the position when nothing better arrives.
+                if fieldFixTime == nil { status = "Недостаточная точность геопозиции" }
+                continue
+            }
+            let p = GeoPoint(fix.coordinate.latitude, fix.coordinate.longitude)
+            guard gpsContinuity.accept(GPSFix(position: p, accuracyMeters: fix.horizontalAccuracy, timestamp: fix.timestamp)) else { continue }
+            if gpsContinuity.reacquired {
+                newSegment = true
+                lastFix = nil
+            }
+            processLocationFix(fix, position: p)
         }
-        let p=GeoPoint(fix.coordinate.latitude,fix.coordinate.longitude)
-        guard p.valid else {return}
+    }
+
+    private func processLocationFix(_ fix: CLLocation, position p: GeoPoint) {
         lastAcceptedTimestamp = fix.timestamp
         accuracy=fix.horizontalAccuracy
         fieldFixTime = fix.timestamp
