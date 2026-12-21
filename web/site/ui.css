@@ -1,0 +1,51 @@
+/* QAZ TRAIL UI 8: единая палитра и полевые размеры поверх workspace.css. */
+:root{--qz-bg:#0e1110;--qz-panel:#181d1b;--qz-raised:#222826;--qz-line:#2c3330;--qz-text:#f3f1ea;--qz-muted:#a9b0ab;--qz-accent:#f2b33d;--qz-on-accent:#1a1405;--qz-good:#45c486;--qz-sos:#d63a40}
+body,.map-page{font-family:Inter,"Segoe UI Variable","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--qz-bg);color:var(--qz-text)}
+.map-page{--accent:var(--qz-accent);--surface:var(--qz-panel);--line:var(--qz-line)}
+header,.map-page header{background:var(--qz-bg);border-bottom:1px solid var(--qz-line)}
+.brand,.map-page .brand{color:var(--qz-text);font-weight:800;letter-spacing:.06em}
+.map-page .release-label{display:none}
+button{border-radius:12px}
+.workspace button,.map-page button{font-family:inherit}
+.modes button[aria-pressed=true],.actions button[aria-pressed=true],.inspector-primary,.route-build,.map-command #quickLocate[aria-pressed=true],.map-command button[aria-pressed=true]{background:var(--qz-accent)!important;color:var(--qz-on-accent)!important}
+/* Боковая панель кнопок */
+.map-page .map-toolbar{background:var(--qz-bg);gap:4px}
+.map-page .map-toolbar button{font-size:11.5px;font-weight:600;color:var(--qz-muted);border-radius:14px}
+.map-page .map-toolbar button:hover,.map-page .map-toolbar button[data-open=true],.map-page .map-toolbar button[aria-pressed=true]{background:var(--qz-panel);border-color:transparent;color:var(--qz-accent)}
+.map-page .rail-separator{background:var(--qz-line)}
+/* Поиск и переключатель карты */
+.map-command{background:var(--qz-panel);border-color:transparent;border-radius:16px;box-shadow:0 6px 20px #0007}
+.map-command input{background:var(--qz-raised);border-color:transparent;border-radius:12px;height:42px;font-size:15px;color:var(--qz-text)}
+.map-command button{background:var(--qz-raised);color:var(--qz-text);border-radius:12px;min-height:42px;font-size:13px}
+.base-switch{background:var(--qz-bg);border-radius:12px}
+.base-switch button[aria-pressed=true]{background:var(--qz-accent)!important;color:var(--qz-on-accent)!important}
+/* Панели */
+.map-page .workspace .inspector-dock>aside{background:var(--qz-bg);color:var(--qz-text)}
+.panel-head strong{font-size:20px;font-weight:800}
+.workspace input,.workspace select,.workspace textarea{background:var(--qz-panel);border-color:var(--qz-line);border-radius:12px;color:var(--qz-text)}
+.workspace .hint{color:var(--qz-muted)}
+.inspector-tabs button[aria-pressed=true],.route-modes button[aria-pressed=true]{background:var(--qz-accent)!important;color:var(--qz-on-accent)!important}
+/* Панель GPS: состояние одним значком */
+.map-page .drive-hud{background:var(--qz-panel);border-color:transparent;border-radius:18px;box-shadow:0 8px 24px #0007}
+.map-page .drive-hud .hud-metrics strong{font-weight:800}
+#gpsStatus{display:flex;align-items:center;gap:8px;font-weight:600}
+#gpsStatus::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;box-sizing:border-box;border:2px solid #7d8580}
+.drive-hud[data-gps=good] #gpsStatus::before{background:var(--qz-good);border-color:var(--qz-good)}
+.drive-hud[data-gps=rough] #gpsStatus::before{background:var(--qz-accent);border-color:var(--qz-accent)}
+.drive-hud[data-gps=off] #hudCoords{display:none}
+.hud-toggle{display:none}
+/* Ведение по маршруту: манёвр янтарём, крупно */
+.map-page .nav-hud .nav-maneuver{background:var(--qz-accent);color:var(--qz-on-accent);border-radius:18px;padding:12px}
+.map-page .nav-hud .nav-maneuver #navInstruction{font-size:20px;font-weight:800}
+.map-page .nav-hud .nav-maneuver #navArrow{font-size:34px}
+#workspaceMode{background:var(--qz-panel);border-color:transparent;border-radius:12px;color:var(--qz-text)}
+@media(max-width:740px){
+ .map-page .map-toolbar button{font-size:12px}
+ /* На телефоне панель GPS свёрнута до строки состояния и раскрывается по нажатию. */
+ .map-page .drive-hud:not(.hud-open) .hud-metrics,.map-page .drive-hud:not(.hud-open) #hudCoords,.map-page .drive-hud:not(.hud-open) details,.map-page .drive-hud:not(.hud-open) .hud-head{display:none}
+ .map-page .drive-hud:not(.hud-open){width:auto;max-width:calc(100% - 16px);padding:8px 12px;border-radius:20px}
+ .hud-toggle{display:block;position:absolute;inset:0;background:transparent;border:0;margin:0;padding:0;z-index:1}
+ .map-page .drive-hud.hud-open .hud-toggle{inset:0 0 auto 0;height:34px}
+ #workspaceMode{display:none}
+ .map-page #mapStatus{max-width:calc(100% - 180px)!important;white-space:normal!important;font-size:11px}
+}
