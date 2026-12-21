@@ -3,12 +3,17 @@ import SwiftUI
 /// Reusable UI primitives matching the eight-screen HUNT MAP KZ visual reference.
 /// Pure presentation: never fabricates GPS, weather, wildlife or geographic data.
 enum HuntReference {
-    static let background = Color(red: 0.018, green: 0.032, blue: 0.031)
-    static let card = Color(red: 0.092, green: 0.112, blue: 0.108)
-    static let raised = Color(red: 0.13, green: 0.15, blue: 0.15)
-    static let green = Color(red: 0.13, green: 0.87, blue: 0.38)
-    static let mint = Color(red: 0.40, green: 0.94, blue: 0.59)
-    static let muted = Color(red: 0.61, green: 0.67, blue: 0.65)
+    // QAZ TRAIL UI 8: one palette for iPhone, tablet and web.
+    static let background = Color(red: 0.055, green: 0.067, blue: 0.063)   // #0E1110
+    static let card = Color(red: 0.094, green: 0.114, blue: 0.106)         // #181D1B
+    static let raised = Color(red: 0.133, green: 0.157, blue: 0.149)       // #222826
+    /// Accent (amber #F2B33D). Kept under the old name so every screen follows the new palette.
+    static let green = Color(red: 0.949, green: 0.702, blue: 0.239)
+    static let accent = green
+    static let mint = Color(red: 1.0, green: 0.824, blue: 0.478)           // #FFD27A
+    static let good = Color(red: 0.271, green: 0.769, blue: 0.525)         // #45C486, precise GPS
+    static let sos = Color(red: 0.839, green: 0.227, blue: 0.251)          // #D63A40
+    static let muted = Color(red: 0.663, green: 0.690, blue: 0.671)        // #A9B0AB
     static let separator = Color.white.opacity(0.07)
 }
 
@@ -56,11 +61,7 @@ struct ReferencePrimaryButton: View {
                 .foregroundStyle(.black)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
-                .background(
-                    LinearGradient(colors: [HuntReference.mint, HuntReference.green],
-                                   startPoint: .top, endPoint: .bottom),
-                    in: Capsule()
-                )
+                .background(HuntReference.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -174,5 +175,20 @@ struct ReferenceEmptyCard: View {
         .frame(maxWidth: .infinity)
         .padding(28)
         .background(HuntReference.card, in: RoundedRectangle(cornerRadius: 20))
+    }
+}
+
+/// Prominent button for the amber accent: dark label (white on amber is unreadable in sunlight).
+struct HuntProminentButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color(red: 0.102, green: 0.078, blue: 0.020))
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(HuntReference.accent.opacity(configuration.isPressed ? 0.8 : 1),
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(isEnabled ? 1 : 0.45)
     }
 }

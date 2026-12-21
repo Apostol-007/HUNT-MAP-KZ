@@ -84,7 +84,7 @@ final class HuntSmokeTests: XCTestCase {
 
     func testAstronomyNavigation() throws {
         let app = openApp()
-        app.buttons["tab_Сервисы"].tap()
+        app.buttons["tab_Сводка"].tap()
         let astronomy = app.buttons["service_astronomy"]
         XCTAssertTrue(astronomy.waitForExistence(timeout: 15))
         astronomy.tap()
@@ -94,7 +94,7 @@ final class HuntSmokeTests: XCTestCase {
 
     func testObservationJournalNavigation() throws {
         let app = openApp()
-        app.buttons["tab_Сервисы"].tap()
+        app.buttons["tab_Сводка"].tap()
         let wildlife = app.buttons["service_wildlife"]
         XCTAssertTrue(wildlife.waitForExistence(timeout: 15))
         wildlife.tap()
@@ -114,7 +114,7 @@ final class HuntSmokeTests: XCTestCase {
         var app = openApp()
         let species = "CI-" + UUID().uuidString.prefix(8)
         func openJournal(_ app: XCUIApplication) {
-            app.buttons["tab_Сервисы"].tap()
+            app.buttons["tab_Сводка"].tap()
             let wildlife = app.buttons["service_wildlife"]
             XCTAssertTrue(wildlife.waitForExistence(timeout: 15))
             wildlife.tap()
@@ -209,7 +209,7 @@ final class HuntSmokeTests: XCTestCase {
     func testLaunchAndPrimaryNavigation() throws {
         let app = openApp()
         let tabs = [("Главная", "01-home"), ("Карта", "02-map"),
-                    ("Данные", "03-data"), ("Сервисы", "04-services"),
+                    ("Моё", "03-data"), ("Сводка", "04-services"),
                     ("Ещё", "05-more")]
         for (title, screenshot) in tabs {
             let tab = app.buttons["tab_" + title]

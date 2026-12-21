@@ -18,7 +18,7 @@ struct CoordinateLookupView: View {
             }
             Button { if let point { onFind(point) } } label: {
                 Label("Найти на карте", systemImage: "mappin.and.ellipse").frame(maxWidth: .infinity)
-            }.buttonStyle(.borderedProminent).disabled(point == nil)
+            }.buttonStyle(HuntProminentButtonStyle()).disabled(point == nil)
         }.huntSurface()
     }
 }

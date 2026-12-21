@@ -127,7 +127,7 @@ struct SubscriptionScreen: View {
                                 Text(product.displayPrice + (product.id == SubscriptionStore.monthlyID ? " / месяц" : " / год")).font(.title2.bold())
                                 Text("Автоматическое продление").font(.caption)
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                        }.buttonStyle(.borderedProminent).disabled(store.busy)
+                        }.buttonStyle(HuntProminentButtonStyle()).disabled(store.busy)
                     }
                     if store.products.isEmpty {
                         Button("Загрузить тарифы App Store") { Task { await store.loadProducts() } }.disabled(store.busy)

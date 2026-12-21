@@ -122,7 +122,7 @@ struct WeatherMapSheet: View {
                             Label("Весь Казахстан на карте", systemImage: "globe.europe.africa.fill")
                                 .font(.headline).frame(maxWidth: .infinity).frame(minHeight: 46)
                         }
-                        .buttonStyle(.borderedProminent).tint(HuntReference.green)
+                        .buttonStyle(HuntProminentButtonStyle()).tint(HuntReference.green)
                         if service.loading { ProgressView() }
                         Text(service.status).font(.footnote)
                         if let grid = service.grid, layer != .none {

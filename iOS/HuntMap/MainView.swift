@@ -160,13 +160,13 @@ struct MainView: View {
     @State private var wildlifeError: String?
 
     private enum Tab: String, CaseIterable {
-        case home = "Главная", map = "Карта", data = "Данные", services = "Сервисы", more = "Ещё"
+        case home = "Главная", map = "Карта", data = "Моё", services = "Сводка", more = "Ещё"
         var icon: String {
             switch self {
             case .home: "house.fill"
             case .map: "map.fill"
-            case .data: "square.grid.2x2.fill"
-            case .services: "square.stack.3d.up.fill"
+            case .data: "list.bullet"
+            case .services: "sun.max.fill"
             case .more: "ellipsis"
             }
         }
@@ -645,22 +645,20 @@ struct MainView: View {
             }
             Button { tab = .map } label: {
                 ZStack(alignment: .bottomLeading) {
-                    LinearGradient(colors: [Color(red: 0.08, green: 0.32, blue: 0.25),
-                                            HuntReference.card, Color(red: 0.04, green: 0.09, blue: 0.08)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Image(systemName: "mountain.2.fill")
-                        .font(.system(size: 150, weight: .ultraLight))
-                        .foregroundStyle(HuntReference.mint.opacity(0.28))
+                    HuntReference.accent
+                    Image(systemName: "map.fill")
+                        .font(.system(size: 120, weight: .ultraLight))
+                        .foregroundStyle(Color.black.opacity(0.12))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .offset(x: 15, y: 12)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Экспедиция\nначинается здесь")
+                        Text("Открыть карту")
                             .font(.system(size: 27, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color(red: 0.102, green: 0.078, blue: 0.020))
                             .multilineTextAlignment(.leading)
-                        Text("Открыть карту · GPS · Маршруты")
+                        Text("GPS · маршрут · трек · метки")
                             .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.82))
+                            .foregroundStyle(Color(red: 0.102, green: 0.078, blue: 0.020).opacity(0.8))
                     }
                     .padding(20)
                 }
@@ -1785,7 +1783,7 @@ struct MainView: View {
                         Label(plannedOrigin == nil ? "В путь" : "Маршрут от GPS", systemImage: "location.north.line.fill")
                             .font(.headline.bold()).frame(maxWidth: .infinity).frame(minHeight: 46)
                     }
-                    .buttonStyle(.borderedProminent).tint(HuntReference.green)
+                    .buttonStyle(HuntProminentButtonStyle()).tint(HuntReference.green)
                     .disabled(navigationPath.count < 2)
                     .accessibilityIdentifier("route_start_guidance")
                 }
@@ -1962,7 +1960,7 @@ struct MainView: View {
                 Button("Сюда") {
                     rememberAddresses([hit])
                     addressDestination = hit
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(HuntProminentButtonStyle())
             }.padding(.horizontal, 8)
         }
     }
@@ -2030,7 +2028,7 @@ struct MainView: View {
             } label: {
                 Label("Построить маршрут", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                     .frame(maxWidth: .infinity)
-            }.buttonStyle(.borderedProminent)
+            }.buttonStyle(HuntProminentButtonStyle())
             .disabled(addressDestination == nil || addressOrigin?.id == addressDestination?.id)
             Text("Найдите адрес и выберите «Отсюда», «Через» или «Сюда».")
                 .font(.caption).foregroundStyle(HuntReference.muted)
@@ -2059,7 +2057,7 @@ struct MainView: View {
                         addressIndexStatus = "Адресная база актуальна"
                     } catch { addressIndexStatus = error.localizedDescription }
                 }
-            }.buttonStyle(.borderedProminent)
+            }.buttonStyle(HuntProminentButtonStyle())
             .disabled(addressIndexDownloading || !networkAvailable)
             if addressIndexDownloading {
                 ProgressView(value: addressDownloadFraction)
@@ -2102,7 +2100,7 @@ struct MainView: View {
                     Button { addressAllowsNetwork = networkAvailable; addressRequest = UUID() } label: {
                         Label("Найти адрес", systemImage: "magnifyingglass")
                             .frame(maxWidth: .infinity)
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(HuntProminentButtonStyle())
                     .disabled(searchText.trimmingCharacters(in: .whitespacesAndNewlines).count < 3 || (!networkAvailable && !addressIndexReady) || addressLoading)
                     if !networkAvailable {
                         Text(addressIndexReady ? "Офлайн-поиск по загруженной базе адресов." : "Загрузите базу для поиска новых адресов без интернета.")

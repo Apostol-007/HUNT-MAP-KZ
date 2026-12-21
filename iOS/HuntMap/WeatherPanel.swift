@@ -111,7 +111,7 @@ struct WeatherPanel: View {
                             Label("Обновить прогноз", systemImage: "arrow.clockwise")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent).tint(FBTheme.green)
+                        .buttonStyle(HuntProminentButtonStyle()).tint(FBTheme.green)
                         .disabled(service.busy || !online)
                     } else {
                         Text("Включите GPS, чтобы получить прогноз для своей позиции.")

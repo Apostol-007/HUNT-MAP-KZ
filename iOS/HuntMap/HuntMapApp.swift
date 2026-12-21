@@ -40,7 +40,7 @@ private struct StartupRecoveryView: View {
                         Text("Предыдущий запуск прерван. Этап: " + previousStage)
                             .multilineTextAlignment(.center)
                         Button("Безопасный режим") { recoveryMode = true; enter = true }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(HuntProminentButtonStyle())
                         Button("Обычный запуск") { enter = true }
                         ShareLink(item: diagnosticText) { Label("Отправить диагностику", systemImage: "square.and.arrow.up") }
                     } else if recoveryMode && state?.startupLoaded == true {
@@ -51,7 +51,7 @@ private struct StartupRecoveryView: View {
                             if !state.lastError.isEmpty { Text(state.lastError).foregroundStyle(.orange) }
                         }
                         Button("Открыть основной интерфейс") { checkpoint("Создание MainView"); showMain = true }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(HuntProminentButtonStyle())
                         ShareLink(item: diagnosticText) { Label("Отправить диагностику", systemImage: "square.and.arrow.up") }
                     } else {
                         ProgressView(stage)

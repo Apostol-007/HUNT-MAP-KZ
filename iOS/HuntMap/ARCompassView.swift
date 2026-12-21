@@ -155,7 +155,7 @@ struct RangefinderView: View {
                         Label("Поставить метку на выбранной дальности", systemImage: "mappin.and.ellipse")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(HuntProminentButtonStyle())
                     .disabled(destination == nil)
                 }
                 .padding(16)
