@@ -49,3 +49,21 @@ button{border-radius:12px}
  #workspaceMode{display:none}
  .map-page #mapStatus{max-width:calc(100% - 180px)!important;white-space:normal!important;font-size:11px}
 }
+/* PRO */
+.pro-badge{margin:0;padding:6px 12px;border-radius:14px;background:var(--qz-accent);color:var(--qz-on-accent);font-weight:800;font-size:13px}
+.pro-locked{position:relative}
+.pro-locked::after{content:"PRO";position:absolute;top:2px;right:3px;font-size:8px;font-weight:800;line-height:1;padding:2px 3px;border-radius:4px;background:var(--qz-accent);color:var(--qz-on-accent)}
+.pro-dialog{background:var(--qz-panel);color:var(--qz-text);border:0;border-radius:20px;padding:22px;width:min(420px,calc(100vw - 32px));box-shadow:0 20px 60px #000a}
+.pro-dialog::backdrop{background:#000a}
+.pro-dialog h2{margin:0 0 8px;font-size:22px}
+.pro-dialog p{color:var(--qz-muted);line-height:1.45}
+.pro-dialog label{display:flex;flex-direction:column;gap:6px;font-weight:600;margin:10px 0}
+.pro-dialog input{font:700 18px ui-monospace,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;background:var(--qz-raised);border:1px solid var(--qz-line);color:var(--qz-text);border-radius:12px;padding:12px}
+.pro-dialog .actions{display:flex;gap:8px}
+.pro-dialog .actions button{flex:1;min-height:48px}
+#proActivate{background:var(--qz-accent);color:var(--qz-on-accent)}
+.pro-dialog form{display:block!important;margin:0;padding:0;background:none;border:0;box-shadow:none;width:auto;position:static}
+.pro-dialog label{width:100%}
+.pro-dialog input{width:100%;box-sizing:border-box}
+.pro-dialog .actions button{justify-content:center;text-align:center;border-radius:12px;border:0;font-weight:700}
+.pro-dialog .actions button[value=close]{background:var(--qz-raised);color:var(--qz-text)}

@@ -284,3 +284,6 @@ app.include_router(upload_router)
 
 from server.monitoring import router as monitoring_router
 app.include_router(monitoring_router)
+
+from server.pro import router as pro_router
+app.include_router(pro_router)

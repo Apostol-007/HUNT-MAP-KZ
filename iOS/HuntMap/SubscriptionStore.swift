@@ -2,7 +2,9 @@ import SwiftUI
 import StoreKit
 
 /// The same entitlement unlocks both subscription durations. No editable
-/// preferences, local demo flags or server response can grant PRO.
+/// preferences or local demo flags can grant PRO. The owner's admin panel
+/// decides only whether paid mode is on: while it is off, PRO features are free
+/// for everyone (qaztrail.kz/v1/pro/status, last answer kept for offline use).
 @MainActor final class SubscriptionStore: ObservableObject {
     static let shared = SubscriptionStore()
     static let monthlyID = "kz.huntmap.field.pro.monthly"
@@ -16,7 +18,25 @@ import StoreKit
     private var listener: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
     private var generation = 0
-    var hasPro: Bool { activeUntil.map { $0 > Date() } ?? false }
+    private static let paidModeKey = "qaz.pro.paidMode"
+    /// Server switch from the admin panel; until the server first says otherwise, everything is free.
+    @Published private(set) var paidMode = UserDefaults.standard.bool(forKey: SubscriptionStore.paidModeKey)
+    /// Active App Store subscription.
+    var subscribed: Bool { activeUntil.map { $0 > Date() } ?? false }
+    /// PRO features available: paid mode off, or a valid subscription.
+    var hasPro: Bool { !paidMode || subscribed }
+
+    private struct ModeAnswer: Decodable { let paid: Bool }
+    func refreshPaidMode() async {
+        guard !HuntNetworkPolicy.offline, let url = URL(string: "https://qaztrail.kz/v1/pro/status") else { return }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let answer = try? JSONDecoder().decode(ModeAnswer.self, from: data) else { return }
+        paidMode = answer.paid
+        UserDefaults.standard.set(answer.paid, forKey: Self.paidModeKey)
+    }
 
     private init() {
         listener = Task { [weak self] in
@@ -31,6 +51,7 @@ import StoreKit
     }
 
     func refresh() async {
+        Task { await refreshPaidMode() }
         generation += 1
         let ticket = generation
         var latest: Date?
@@ -81,7 +102,7 @@ import StoreKit
                       transaction.productID == product.id else { message = "Покупка не подтверждена Apple."; return }
                 await refresh()
                 await transaction.finish()
-                message = hasPro ? "QAZ TRAIL PRO активирован." : "Apple ещё не подтвердила активный доступ."
+                message = subscribed ? "QAZ TRAIL PRO активирован." : "Apple ещё не подтвердила активный доступ."
             case .pending: message = "Покупка ожидает подтверждения."
             case .userCancelled: message = "Покупка отменена."
             @unknown default: message = "Неизвестный результат покупки."
@@ -96,7 +117,7 @@ import StoreKit
         do {
             try await AppStore.sync()
             await refresh()
-            message = hasPro ? "Подписка восстановлена." : "Активная подписка не найдена."
+            message = subscribed ? "Подписка восстановлена." : "Активная подписка не найдена."
         } catch { message = "Восстановление: " + error.localizedDescription }
     }
 }
@@ -110,8 +131,8 @@ struct SubscriptionScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("QAZ TRAIL PRO").font(.largeTitle.bold())
-                    Text(store.hasPro ? "Подписка активна" : "Больше возможностей в поле").font(.headline)
-                    if let date = store.activeUntil, store.hasPro {
+                    Text(store.subscribed ? "Подписка активна" : store.paidMode ? "Больше возможностей в поле" : "Сейчас все функции PRO открыты бесплатно").font(.headline)
+                    if let date = store.activeUntil, store.subscribed {
                         Text("Доступ подтверждён до " + date.formatted(date: .long, time: .omitted))
                     }
                     Label("Спутник, гибрид и топография онлайн", systemImage: "map")
