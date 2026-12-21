@@ -55,3 +55,13 @@ def test_activation_rate_limit(tmp_path, monkeypatch):
     c.put("/ops/v2/pro/mode", headers=MUTATE, json={"paid": True})
     codes = [c.post("/v1/pro/activate", json={"code": "WRONG-CODE-1", "device": "device-0001", "platform": "web"}).status_code for _ in range(11)]
     assert codes[:10] == [403] * 10 and codes[10] == 429
+
+
+def test_rate_limit_is_per_client_ip(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    c.put("/ops/v2/pro/mode", headers=MUTATE, json={"paid": True})
+    body = {"code": "WRONG-CODE-1", "device": "device-0001", "platform": "web"}
+    for _ in range(11):
+        c.post("/v1/pro/activate", json=body, headers={"X-Real-IP": "10.0.0.1"})
+    assert c.post("/v1/pro/activate", json=body, headers={"X-Real-IP": "10.0.0.1"}).status_code == 429
+    assert c.post("/v1/pro/activate", json=body, headers={"X-Real-IP": "10.0.0.2"}).status_code == 403

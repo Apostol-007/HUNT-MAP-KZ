@@ -84,7 +84,8 @@ def status(response: Response, request: Request, device: str | None = None):
 @router.post("/v1/pro/activate")
 def activate(body: Activate, request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
-    client = (request.client.host if request.client else "unknown")[:64]
+    # nginx sets X-Real-IP (overwriting any client value); behind it request.client is 127.0.0.1.
+    client = (request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown"))[:64]
     now = time.time()
     window = int(now // 600)
     with db() as conn:
